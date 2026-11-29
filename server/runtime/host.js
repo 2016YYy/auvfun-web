@@ -231,6 +231,12 @@ class SourceRuntime {
         redirect: p.noRedirect ? 'manual' : 'follow',
         signal: ac.signal,
       });
+    } catch (e) {
+      const c = e && e.cause;
+      const detail = c ? c.code || c.message || String(c) : '';
+      const err = new Error(`fetch failed ${url} ${e.message}${detail ? ' / ' + detail : ''}`);
+      err.cause = c;
+      throw err;
     } finally {
       clearTimeout(timer);
     }
