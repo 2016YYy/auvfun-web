@@ -137,4 +137,14 @@ function extras(config) {
   };
 }
 
-module.exports = { loadConfig, sourceList, extras, decryptAuvEnc, CONFIG_KEY };
+/** 默认源：允许用 DEFAULT_SOURCE 覆盖（不同地区能连通哪些源不一样） */
+function defaultSourceKey(config, list) {
+  const forced = (process.env.DEFAULT_SOURCE || '').trim();
+  const items = list || sourceList(config);
+  if (forced && items.some((s) => s.key === forced)) return forced;
+  const cfgKey = (config && config.sources && config.sources.defaultKey) || '';
+  if (cfgKey && items.some((s) => s.key === cfgKey)) return cfgKey;
+  return items[0] ? items[0].key : '';
+}
+
+module.exports = { loadConfig, sourceList, extras, defaultSourceKey, decryptAuvEnc, CONFIG_KEY };

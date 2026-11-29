@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 
-const { loadConfig, sourceList, extras } = require('./config');
+const { loadConfig, sourceList, extras, defaultSourceKey } = require('./config');
 const { getSourceCode, storeFor } = require('./store');
 const { RuntimePool } = require('./runtime/host');
 const { parseSuffixedUrl, proxyBinary, rewritePlaylist, fetchBuffer, isPrivateHost } = require('./media');
@@ -220,7 +220,7 @@ async function routeApi(req, res, url) {
         danmuOnly: s.danmuOnly,
         enabled: s.enabled,
       })),
-      defaultKey: (cfg.sources && cfg.sources.defaultKey) || list[0]?.key || '',
+      defaultKey: defaultSourceKey(cfg, list),
       extras: extras(cfg),
     });
   }
@@ -458,7 +458,7 @@ async function warmup() {
   const cfg = await loadConfig({});
   const list = sourceList(cfg).filter((s) => s.enabled && s.kind !== 'comic' && !s.danmuOnly);
   if (!list.length) return;
-  const pick = list.find((s) => s.key === (cfg.sources && cfg.sources.defaultKey)) || list[0];
+  const pick = list.find((s) => s.key === defaultSourceKey(cfg, list)) || list[0];
   const raw = await callSource(pick.key, 'homeSections', [], { timeout: 90000 });
   console.log(`[warmup] ${pick.key} ok, ${String(raw).length} bytes`);
 }
