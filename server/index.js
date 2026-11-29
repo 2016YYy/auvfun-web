@@ -39,6 +39,10 @@ if (useTls && REDIRECT_PORT) {
   const defaultPort = /^(443|80)$/.test(String(PORT)) ? '' : ':' + PORT;
   http
     .createServer((req, res) => {
+      // 明文端口也要能应答 ACME 校验，否则续期时 80 被跳转服务占着就签不下来
+      if (process.env.ACME_WEBROOT && String(req.url || '').startsWith('/.well-known/acme-challenge/')) {
+        return handler(req, res);
+      }
       const host = String(req.headers.host || HOST).replace(/:\d+$/, '');
       res.writeHead(301, { location: `https://${host}${defaultPort}${req.url || '/'}` });
       res.end();
