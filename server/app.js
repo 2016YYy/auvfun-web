@@ -410,6 +410,16 @@ async function handle(req, res) {
     return res.end();
   }
   try {
+    // ACME http-01 校验文件（给 Let's Encrypt 续期用，需 ACME_WEBROOT）
+    const acmeRoot = process.env.ACME_WEBROOT;
+    if (acmeRoot && url.pathname.startsWith('/.well-known/acme-challenge/')) {
+      const file = path.join(acmeRoot, '.well-known', 'acme-challenge', path.basename(url.pathname));
+      return fs.readFile(file, (err, buf) => {
+        if (err) return fail(res, 404, 'not found');
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end(buf);
+      });
+    }
     if (url.pathname.startsWith('/api/')) {
       await routeApi(req, res, url);
     } else {
