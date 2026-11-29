@@ -1,0 +1,14 @@
+{
+  "name": "anime-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AuvFun / Lanerc 安卓客户端的网页化复刻：JS 数据源运行时 + 网页播放器",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

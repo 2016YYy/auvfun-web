@@ -1,0 +1,16 @@
+# 运行时数据（远端配置 / 源脚本缓存 / 源 KV）
+data/
+
+# 依赖与构建产物
+node_modules/
+.vercel/
+.vercelignore.bak
+
+# 测试产物
+test/*.png
+test/*.log
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+*.log

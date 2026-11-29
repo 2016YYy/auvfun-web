@@ -1,0 +1,8 @@
+# 部署时不需要的东西：测试脚本、逆向工作区、大截图、运行时缓存
+test/
+docs/screenshots/
+anime-web-re/
+data/
+node_modules/
+.vercel/
+.git/
