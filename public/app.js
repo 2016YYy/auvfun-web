@@ -282,8 +282,25 @@
 
   // ── 首页 ─────────────────────────────────────────────
   async function viewHome(seq) {
-    const source = state.source;
-    const { sections } = await api('/api/home', { source });
+    let source = state.source;
+    let data;
+    try {
+      data = await api('/api/home', { source });
+    } catch (e) {
+      // 当前源不可达（跨境源站连接超时等）：自动退到另一个可用源，别让首页空着
+      const alt = state.sources.find(
+        (s) => s.enabled && s.kind !== 'comic' && !s.danmuOnly && s.key !== source
+      );
+      if (!alt) throw e;
+      toast(`${(currentSourceMeta() || {}).title || source} 不可达，已切到「${alt.title}」`);
+      state.source = alt.key;
+      source = alt.key;
+      LS.set('source', alt.key);
+      updateSourceBtn();
+      renderSourceMenu();
+      data = await api('/api/home', { source });
+    }
+    const sections = data.sections;
     if (seq !== routeSeq) return;
     app.innerHTML = '';
     if (!sections || !sections.length) {
