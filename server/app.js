@@ -70,6 +70,18 @@ async function callSource(key, method, args = [], { timeout = 60000 } = {}) {
   return raw;
 }
 
+/** 跨境链路容易抖：只读的源调用失败一次就重试一次 */
+const RETRYABLE = /aborted|fetch failed|timeout|timed out|ECONN|ETIMEDOUT|EAI_AGAIN|socket|network/i;
+async function callReadOnly(key, method, args = [], opts = {}) {
+  try {
+    return await callSource(key, method, args, opts);
+  } catch (e) {
+    if (!RETRYABLE.test(String((e && e.message) || e))) throw e;
+    await new Promise((r) => setTimeout(r, 600));
+    return callSource(key, method, args, opts);
+  }
+}
+
 function parseMaybeJson(raw) {
   if (raw == null) return null;
   if (typeof raw === 'object') return raw;
@@ -216,7 +228,7 @@ async function routeApi(req, res, url) {
   if (p === '/api/home') {
     const key = q.get('source') || '';
     const data = await cached('home:' + key, 5 * 60 * 1000, async () => {
-      const raw = await callSource(key, 'homeSections', [], { timeout: 90000 });
+      const raw = await callReadOnly(key, 'homeSections', [], { timeout: 90000 });
       return N.normSections(parseMaybeJson(raw), key);
     });
     return json(res, 200, { ok: true, source: key, sections: data });
@@ -225,7 +237,7 @@ async function routeApi(req, res, url) {
   if (p === '/api/categories') {
     const key = q.get('source') || '';
     const data = await cached('cats:' + key, 30 * 60 * 1000, async () => {
-      const raw = await callSource(key, 'categories', []);
+      const raw = await callReadOnly(key, 'categories', []);
       const arr = parseMaybeJson(raw);
       return Array.isArray(arr) ? arr : [];
     });
@@ -236,7 +248,7 @@ async function routeApi(req, res, url) {
     const key = q.get('source') || '';
     const kw = q.get('q') || '';
     const page = Number(q.get('page') || 1);
-    const raw = await callSource(key, 'search', [kw, page], { timeout: 90000 });
+    const raw = await callReadOnly(key, 'search', [kw, page], { timeout: 90000 });
     return json(res, 200, { ok: true, source: key, items: N.normCards(parseMaybeJson(raw), key) });
   }
 
@@ -245,28 +257,28 @@ async function routeApi(req, res, url) {
     const cat = q.get('cat') || '';
     const filters = q.get('filters') || '{}';
     const page = Number(q.get('page') || 1);
-    const raw = await callSource(key, 'searchFiltered', [cat, filters, page], { timeout: 90000 });
+    const raw = await callReadOnly(key, 'searchFiltered', [cat, filters, page], { timeout: 90000 });
     return json(res, 200, { ok: true, source: key, items: N.normCards(parseMaybeJson(raw), key) });
   }
 
   if (p === '/api/detail') {
     const key = q.get('source') || '';
     const id = q.get('id') || '';
-    const raw = await callSource(key, 'detail', [id], { timeout: 90000 });
+    const raw = await callReadOnly(key, 'detail', [id], { timeout: 90000 });
     return json(res, 200, { ok: true, detail: N.normDetail(parseMaybeJson(raw), key) });
   }
 
   if (p === '/api/related') {
     const key = q.get('source') || '';
     const id = q.get('id') || '';
-    const raw = await callSource(key, 'related', [id], { timeout: 60000 });
+    const raw = await callReadOnly(key, 'related', [id], { timeout: 60000 });
     return json(res, 200, { ok: true, items: N.normCards(parseMaybeJson(raw), key) });
   }
 
   if (p === '/api/play') {
     const key = q.get('source') || '';
     const flag = q.get('flag') || '';
-    const raw = await callSource(key, 'play', [flag], { timeout: 120000 });
+    const raw = await callReadOnly(key, 'play', [flag], { timeout: 120000 });
     return json(res, 200, { ok: true, play: N.normPlay(parseMaybeJson(raw), key) });
   }
 
@@ -276,7 +288,7 @@ async function routeApi(req, res, url) {
     let list = [];
     let from = key;
     try {
-      const raw = await callSource(key, 'danmu', [payload], { timeout: 45000 });
+      const raw = await callReadOnly(key, 'danmu', [payload], { timeout: 45000 });
       const arr = parseMaybeJson(raw);
       if (Array.isArray(arr)) list = arr;
     } catch {}
@@ -286,7 +298,7 @@ async function routeApi(req, res, url) {
       const dmSources = sourceList(cfg).filter((s) => s.enabled && s.danmuOnly).slice(0, 3);
       for (const s of dmSources) {
         try {
-          const raw = await callSource(s.key, 'danmu', [payload], { timeout: 45000 });
+          const raw = await callReadOnly(s.key, 'danmu', [payload], { timeout: 45000 });
           const arr = parseMaybeJson(raw);
           if (Array.isArray(arr) && arr.length) {
             list = arr;
@@ -321,7 +333,7 @@ async function routeApi(req, res, url) {
     const targets = all.slice(0, Number(q.get('limit') || 8));
     const results = await Promise.allSettled(
       targets.map(async (k) => {
-        const raw = await callSource(k, 'search', [kw, 1], { timeout: 45000 });
+        const raw = await callReadOnly(k, 'search', [kw, 1], { timeout: 45000 });
         return { source: k, items: N.normCards(parseMaybeJson(raw), k) };
       })
     );

@@ -218,7 +218,9 @@ class SourceRuntime {
     if (cookie && !Object.keys(headers).some((k) => k.toLowerCase() === 'cookie')) headers.cookie = cookie;
 
     const ac = new AbortController();
-    const timeout = Math.max(3000, Number(p.timeout) || 15000);
+    // 跨国链路（新加坡→国内源站）抖动大，允许用 HTTP_TIMEOUT_MIN 抬高下限
+    const minTimeout = Number(process.env.HTTP_TIMEOUT_MIN) || 0;
+    const timeout = Math.max(3000, minTimeout, Number(p.timeout) || 15000);
     const timer = setTimeout(() => ac.abort(), timeout);
     let res;
     try {

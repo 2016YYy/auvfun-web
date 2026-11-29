@@ -1,6 +1,6 @@
 const task = await taskSpace("auvfun vps 20261129");
 const page = task.page("p1");
-const BASE = "http://51-79-207-234.sslip.io";
+const BASE = "https://51-79-207-234.sslip.io:8443";
 const log = (m, v) => console.log(m + ": " + JSON.stringify(v));
 
 await page.goto(BASE + "/#/home", { timeout: 90000 });
