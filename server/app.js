@@ -453,4 +453,14 @@ function qs(url) {
 }
 
 
-module.exports = { handle, routeApi, serveStatic };
+/** 预热：拉配置 + 跑一次默认源的首页，让第一个访客不用等冷启动 */
+async function warmup() {
+  const cfg = await loadConfig({});
+  const list = sourceList(cfg).filter((s) => s.enabled && s.kind !== 'comic' && !s.danmuOnly);
+  if (!list.length) return;
+  const pick = list.find((s) => s.key === (cfg.sources && cfg.sources.defaultKey)) || list[0];
+  const raw = await callSource(pick.key, 'homeSections', [], { timeout: 90000 });
+  console.log(`[warmup] ${pick.key} ok, ${String(raw).length} bytes`);
+}
+
+module.exports = { handle, routeApi, serveStatic, warmup };

@@ -31,6 +31,13 @@ const server = useTls
 
 server.listen(PORT, HOST, () => {
   console.log(`\n  AuvFun 网页版已启动:  ${useTls ? 'https' : 'http'}://${HOST}:${PORT}\n`);
+  if (process.env.WARMUP === '1') {
+    // 后台预热默认源，别阻塞启动
+    const { warmup } = require('./app');
+    setTimeout(() => {
+      warmup().catch((e) => console.log('[warmup] skipped:', e.message));
+    }, 500);
+  }
 });
 
 // 可选：另开一个明文端口做 301 跳转（TLS 模式下用 80 → 8443）
