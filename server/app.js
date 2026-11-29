@@ -271,8 +271,13 @@ async function routeApi(req, res, url) {
   if (p === '/api/related') {
     const key = q.get('source') || '';
     const id = q.get('id') || '';
-    const raw = await callReadOnly(key, 'related', [id], { timeout: 60000 });
-    return json(res, 200, { ok: true, items: N.normCards(parseMaybeJson(raw), key) });
+    try {
+      const raw = await callReadOnly(key, 'related', [id], { timeout: 60000 });
+      return json(res, 200, { ok: true, items: N.normCards(parseMaybeJson(raw), key) });
+    } catch (e) {
+      if (/missing function/i.test(String(e.message))) return json(res, 200, { ok: true, items: [] });
+      throw e;
+    }
   }
 
   if (p === '/api/play') {
