@@ -1,5 +1,9 @@
 # AuvFun / Lanerc 网页版
 
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/flower0wine/auvfun-web)
+
+**在线版：https://anime-web-zeta-jade.vercel.app**（Vercel，冷启动 5–10 秒）
+
 把这个 Android 追番 App（包名 `com.auvfun`，内部代号 Lanerc，2.3.2）**逆向重做成了网页端**：
 保留「逛番 → 搜索 → 详情/选集 → 播放 → 续播/换源」这条观看链路，砍掉广告、社区、房间、商城、签到、答题等非观看功能。
 
@@ -58,14 +62,50 @@ node server/index.js          # 或者 .\start.cmd / pwsh -File .\start.ps1
 
 首次打开某个源会现下载它的 JS（缓存在 `data/cache/js/`），第一次会慢几秒。
 
+## 部署
+
+### Vercel（已跑通，线上就是这个）
+
+仓库已和 Vercel 项目接通，**push 到 `master` 自动部署**。结构上是：
+
+- `public/` → 静态站点（Vercel 零配置自动当静态根目录）
+- `api/index.js` → 唯一的 Serverless 函数，`vercel.json` 把 `/api/:path*` 重写成它
+  （Hobby 计划最多 12 个函数，所以压成一个；函数里按 `req.url` 还原端点）
+- `vercel.json` 里 `includeFiles: "server/**"` 保证 worker 脚本进包；`maxDuration: 60`
+
+第一次部署：
+
+```powershell
+npm i -g vercel      # 已装可跳过
+vercel deploy --prod # 按提示登录、关联项目
+```
+
+Vercel 上的差异要知道：
+
+| 项 | 本地 | Vercel |
+| --- | --- | --- |
+| 数据目录 | `data/` | `/tmp/auvfun`（实例重启即丢，只当缓存） |
+| 冷启动 | 无 | 5–10 秒（首次调用要拉配置 + 源脚本 + 建 worker） |
+| 函数超时 | 无 | 60s（源站特别慢会超时） |
+| 响应体上限 | 无 | 4.5MB —— 实测切片 ~640KB，够用；超大的源会断 |
+
+想更稳（无冷启动、无响应体上限、可挂域名），用任意 VPS：
+
+```bash
+git clone https://github.com/flower0wine/auvfun-web && cd auvfun-web
+HOST=0.0.0.0 PORT=8810 node server/index.js      # pm2/systemd 守护即可
+```
+
 ---
 
 ## 目录结构
 
 ```
 anime-web/
+├─ api/index.js             # Vercel 单函数入口（把 /api/index 还原成真实端点）
 ├─ server/
-│  ├─ index.js              # HTTP 入口：REST API + 静态文件 + 媒体代理
+│  ├─ app.js                # 可移植 handler：REST API + 静态文件 + 媒体代理
+│  ├─ index.js              # 本地/容器入口：http.createServer(handle)
 │  ├─ config.js             # 远端配置：AUVENC(AES-256-GCM) 解密 → 源清单
 │  ├─ store.js              # JS 源脚本缓存 + 每个源的 getItem/setItem 持久化
 │  ├─ normalize.js          # 各源返回的卡片/详情/播放结果统一成前端契约
@@ -75,13 +115,14 @@ anime-web/
 │     ├─ worker.js          # 每个源一个 worker：QuickJS 等价沙箱 + 同步 IO 桥
 │     ├─ host.js            # worker 池、CookieJar、媒体嗅探、超时/回收
 │     └─ crypto.js          # __JB 的 AES/DES/3DES/RSA/HMAC/PBKDF2/gzip…
-├─ web/
+├─ public/
 │  ├─ index.html            # 单页壳
 │  ├─ app.js                # 路由 + 首页/分类/搜索/详情/播放器/记录
 │  ├─ style.css             # 深色主题
 │  └─ vendor/hls.min.js     # 本地 hls.js（不依赖 CDN）
-├─ data/                    # 运行时数据（配置缓存、源脚本、KV）
-└─ docs/REVERSE-NOTES.md    # 逆向记录：加密方式、契约、内置函数表
+├─ data/                    # 本地运行时数据（配置缓存、源脚本、KV；已 gitignore）
+├─ docs/REVERSE-NOTES.md    # 逆向记录：加密方式、契约、内置函数表
+└─ vercel.json              # 单函数 + 路径重写 + includeFiles
 ```
 
 ---
