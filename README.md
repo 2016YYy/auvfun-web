@@ -3,6 +3,7 @@
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/flower0wine/auvfun-web)
 
 **在线版：https://anime-web-zeta-jade.vercel.app**（Vercel，冷启动 5–10 秒）
+**自建版：https://51-79-207-234.sslip.io:8443**（新加坡 VPS，常驻进程，无冷启动）
 
 把这个 Android 追番 App（包名 `com.auvfun`，内部代号 Lanerc，2.3.2）**逆向重做成了网页端**：
 保留「逛番 → 搜索 → 详情/选集 → 播放 → 续播/换源」这条观看链路，砍掉广告、社区、房间、商城、签到、答题等非观看功能。
@@ -95,6 +96,36 @@ Vercel 上的差异要知道：
 git clone https://github.com/flower0wine/auvfun-web && cd auvfun-web
 HOST=0.0.0.0 PORT=8810 node server/index.js      # pm2/systemd 守护即可
 ```
+
+### 新加坡 VPS（常驻部署，带 HTTPS）
+
+线上地址 `https://51-79-207-234.sslip.io:8443`，80 端口 301 跳到 8443。
+
+| 项 | 值 |
+| --- | --- |
+| 机器 | Debian 12 / 2C3.8G，Node 22 装在 `/opt/node22`，代码在 `/opt/auvfun-web` |
+| 进程 | `auvfun-web.service`（`deploy/auvfun-web.service`），开机自启 + `Restart=always` |
+| 端口 | 443 被 `sing-box` 占用，所以 HTTPS 走 **8443**；80 由同一进程做跳转 |
+| 证书 | Let's Encrypt（certbot webroot，`--cert-name auvfun`），自动续期；80 端口的跳转服务同时应答 `/.well-known/acme-challenge` |
+| 域名 | `51-79-207-234.sslip.io`（sslip.io 把 IP 写进域名，免备案免买域名） |
+| 环境变量 | `DEFAULT_SOURCE=guazi`、`HTTP_TIMEOUT_MIN=20000`、`WARMUP=1`、`DATA_DIR=/opt/auvfun-web/data` |
+
+```bash
+# 首次部署
+bash deploy/setup.sh      # 装 Node + 拉代码
+bash deploy/phase1.sh     # 先用 HTTP:80 + acme webroot 跑起来
+bash deploy/certbot.sh    # 签证书
+# 装上 deploy/auvfun-web.service 后：sudo systemctl restart auvfun-web
+
+# 日常更新
+ssh <vps> 'bash /opt/auvfun-web/deploy/update.sh'
+```
+
+出国部署的两个坑（已写进代码）：
+
+1. **豆瓣源从新加坡连不稳**：`m.douban.com` 的部分国内 IP 会 `UND_ERR_CONNECT_TIMEOUT`。
+   所以 `DEFAULT_SOURCE=guazi`，并且首页请求失败会自动换到下一个可用源。
+2. **跨境时延高**：`HTTP_TIMEOUT_MIN=20000` 抬高请求超时下限，只读接口失败自动重试一次。
 
 ---
 
