@@ -126,7 +126,15 @@ function SourceNote({ data, label }: { data: HomeResponse | null; label: (k: str
           就用这个源
         </button>
       ) : (
-        <button type="button" className="text-fg-faint transition-colors hover:text-fg" onClick={open}>
+        <button
+          type="button"
+          className="text-fg-faint transition-colors hover:text-fg"
+          onClick={() => {
+            if (source === 'auto') return open();
+            setSource('auto');
+            toast.show('已改回自动选源', { tone: 'ok' });
+          }}
+        >
           {source === 'auto' ? '换个源' : '改回自动'}
         </button>
       )}

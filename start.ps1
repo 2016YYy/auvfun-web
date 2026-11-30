@@ -4,5 +4,13 @@
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 if (-not $env:PORT) { $env:PORT = "8810" }
+
+# 前端没构建过就先构建一次（源码在 web/，产物落 public/）
+if (-not (Test-Path "public\index.html")) {
+  Write-Host "首次启动：安装依赖并构建前端…" -ForegroundColor Yellow
+  npm install --no-audit --no-fund
+  npm run build
+}
+
 Write-Host "AuvFun 网页版: http://127.0.0.1:$env:PORT" -ForegroundColor Cyan
 node server\index.js
