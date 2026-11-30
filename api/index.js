@@ -17,7 +17,8 @@ function restorePath(rawUrl) {
 module.exports = function vercelHandler(req, res) {
   req.url = restorePath(req.url);
   return handle(req, res).catch((e) => {
-    console.error('[fatal]', req.url, e);
+    // 不带查询串：里面可能有关键词/番剧名
+    console.error('[fatal]', String(req.url || '').split('?')[0], e);
     if (!res.headersSent) {
       res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: false, error: 'internal error' }));

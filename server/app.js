@@ -771,7 +771,7 @@ async function handle(req, res) {
       serveStatic(req, res, url.pathname);
     }
   } catch (e) {
-    console.error('[api]', url.pathname, qs(url), e && e.message);
+    console.error('[api]', url.pathname, qs(url), scrubError(e && e.message, url));
     if (!res.headersSent) fail(res, 500, (e && e.message) || 'internal error');
     else res.end();
   } finally {
@@ -779,10 +779,35 @@ async function handle(req, res) {
   }
 }
 
+/**
+ * 出错日志里的查询串：只留「够定位问题」的部分。
+ * 关键词、番剧名、弹幕载荷、图片/切片地址都属于「用户在看什么」，不写进日志（journald 会留存）。
+ */
+const PRIVATE_PARAMS = new Set(['q', 'title', 'payload', 'ep', 'filters', 'u', 'ref', 'ua', 'h', 'n', 'p']);
+
 function qs(url) {
   const o = {};
-  for (const [k, v] of url.searchParams) o[k] = v.length > 60 ? v.slice(0, 60) + '…' : v;
+  for (const [k, v] of url.searchParams) {
+    if (PRIVATE_PARAMS.has(k)) o[k] = v ? `<${v.length} 字>` : '';
+    else o[k] = v.length > 60 ? v.slice(0, 60) + '…' : v;
+  }
   return JSON.stringify(o);
+}
+
+/** 源站的报错里常把整条 URL（含关键词）带出来，写日志前把这些抹掉 */
+function scrubError(message, url) {
+  let out = String(message || '');
+  out = out.replace(/(https?:\/\/[^\s?#]+)[^\s]*/g, '$1');
+  for (const k of PRIVATE_PARAMS) {
+    const v = url && url.searchParams.get(k);
+    if (!v || v.length < 2) continue;
+    out = out.split(v).join('<' + k + '>');
+    try {
+      const dec = decodeURIComponent(v);
+      if (dec !== v) out = out.split(dec).join('<' + k + '>');
+    } catch {}
+  }
+  return out;
 }
 
 
@@ -805,4 +830,4 @@ async function warmup() {
   health.probeAll(keys, { concurrency: 2 }).catch(() => {});
 }
 
-module.exports = { handle, routeApi, serveStatic, warmup };
+module.exports = { handle, routeApi, serveStatic, warmup, scrubError, qs };

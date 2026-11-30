@@ -7,6 +7,14 @@ const { decodeScript, isEncrypted } = require('./runtime/enc2');
 const ROOT =
   process.env.DATA_DIR || (process.env.VERCEL ? '/tmp/auvfun' : path.join(__dirname, '..', 'data'));
 const JS_DIR = path.join(ROOT, 'cache', 'js');
+
+/**
+ * 源的 getItem/setItem 落地到哪儿。
+ * 这些键是源脚本自己生成的**设备标识 / 游客 token**（`*.device.v3`、`*.did`、`*.sess` 之类），
+ * 不是用户数据，但也没必要留在服务器磁盘上：默认只放内存，进程重启就重来（源脚本发现没有会重新注册）。
+ * 想在重启后保持同一设备身份，设 KV_PERSIST=1，才会写 data/state/kv.json。
+ */
+const PERSIST_KV = process.env.KV_PERSIST === '1';
 const KV_FILE = path.join(ROOT, 'state', 'kv.json');
 
 function ensureDirs() {
@@ -111,17 +119,26 @@ let kvAll = null;
 
 function loadKv() {
   if (kvAll) return kvAll;
+  kvAll = {};
+  let disk = null;
   try {
-    kvAll = JSON.parse(fs.readFileSync(KV_FILE, 'utf8'));
-  } catch {
-    kvAll = {};
+    disk = JSON.parse(fs.readFileSync(KV_FILE, 'utf8'));
+  } catch {}
+  if (!disk) return kvAll;
+  kvAll = disk;
+  if (!PERSIST_KV) {
+    // 升级前留下的磁盘副本：读进内存就够了，磁盘上不再保留
+    try {
+      fs.unlinkSync(KV_FILE);
+      console.log('[kv] 设备标识已改为只存内存，磁盘副本已清除');
+    } catch {}
   }
   return kvAll;
 }
 
 let flushTimer = null;
 function scheduleFlush() {
-  if (flushTimer) return;
+  if (!PERSIST_KV || flushTimer) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
     try {
