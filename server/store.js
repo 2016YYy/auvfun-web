@@ -2,6 +2,7 @@
 // JS 源代码缓存 + 每个源的本地 KV（getItem/setItem 落地）
 const fs = require('node:fs');
 const path = require('node:path');
+const { decodeScript, isEncrypted } = require('./runtime/enc2');
 
 const ROOT =
   process.env.DATA_DIR || (process.env.VERCEL ? '/tmp/auvfun' : path.join(__dirname, '..', 'data'));
@@ -34,6 +35,24 @@ async function download(url) {
   }
 }
 
+/** 去掉 ENC1:/ENC2: 外壳；磁盘上的旧缓存也可能是密文，就地转成明文 */
+function plainCode(text, file) {
+  if (!isEncrypted(text)) return text;
+  const { code } = decodeScript(text);
+  if (file) {
+    try {
+      fs.writeFileSync(file, code);
+      const metaFile = file + '.meta.json';
+      let meta = {};
+      try {
+        meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+      } catch {}
+      fs.writeFileSync(metaFile, JSON.stringify({ ...meta, decoded: true }));
+    } catch {}
+  }
+  return code;
+}
+
 /**
  * 取源脚本：内存 → 磁盘 → 网络；网络失败时回退旧缓存（App 同款行为）。
  */
@@ -50,7 +69,7 @@ async function getSourceCode(source, { force = false } = {}) {
       const stat = fs.statSync(file);
       // 24h 内且版本号一致就用磁盘缓存
       if (Date.now() - stat.mtimeMs < 24 * 3600 * 1000 && mem == null) {
-        const code = fs.readFileSync(file, 'utf8');
+        const code = plainCode(fs.readFileSync(file, 'utf8'), file);
         const metaFile = file + '.meta.json';
         let meta = {};
         try {
@@ -65,15 +84,19 @@ async function getSourceCode(source, { force = false } = {}) {
   }
 
   try {
-    const code = await download(source.codeUrl);
-    if (!code || code.length < 20) throw new Error('空脚本');
+    const fetched = await download(source.codeUrl);
+    if (!fetched || fetched.length < 20) throw new Error('空脚本');
+    const code = plainCode(fetched, file);
     fs.writeFileSync(file, code);
-    fs.writeFileSync(file + '.meta.json', JSON.stringify({ codeVer: ver, url: source.codeUrl, at: Date.now() }));
+    fs.writeFileSync(
+      file + '.meta.json',
+      JSON.stringify({ codeVer: ver, url: source.codeUrl, at: Date.now(), enc: isEncrypted(fetched) })
+    );
     memoryCode.set(key, { ver, code });
     return code;
   } catch (e) {
     try {
-      const code = fs.readFileSync(file, 'utf8');
+      const code = plainCode(fs.readFileSync(file, 'utf8'), file);
       if (code.length > 20) {
         memoryCode.set(key, { ver, code });
         return code;

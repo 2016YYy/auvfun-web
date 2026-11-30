@@ -52,20 +52,41 @@ function normSections(list, sourceKey) {
     .filter((s) => s.items.length);
 }
 
+const MAX_EPISODES = 1200;
+// 「1」「第01集」「第1话」这类纯集数式命名，不同线路会重复出现，按数字去重
+const SIMPLE_EP = /^(?:第)?\s*0*(\d{1,4})\s*(?:集|话|話|回|期)?$/;
+
 function normDetail(d, sourceKey) {
   const o = d && typeof d === 'object' ? d : {};
-  const episodes = (Array.isArray(o.episodes) ? o.episodes : [])
-    .map((e, i) => {
-      if (typeof e === 'string') return { index: i, name: e, flag: e, route: '' };
+  const all = [];
+  const seenNames = new Set();
+  const seenNumbers = new Set();
+  const raw = Array.isArray(o.episodes) ? o.episodes : [];
+  raw.forEach((e, i) => {
+    let ep;
+    if (typeof e === 'string') ep = { index: i, name: e, flag: e, route: '' };
+    else {
       const flag = str(e && (e.url != null ? e.url : e.flag != null ? e.flag : e.vid));
-      return {
+      ep = {
         index: i,
         name: str(e && e.name) || `第${i + 1}集`,
         flag,
         route: str(e && e.route),
       };
-    })
-    .filter((e) => e.name);
+    }
+    if (!ep.name) return;
+    // 不少源会把多条线路的同一集全塞进列表（海贼王能到 1.3 万条），先按名字去重
+    if (seenNames.has(ep.name)) return;
+    const m = SIMPLE_EP.exec(ep.name.trim());
+    if (m) {
+      const n = Number(m[1]);
+      if (seenNumbers.has(n)) return;
+      seenNumbers.add(n);
+    }
+    seenNames.add(ep.name);
+    all.push(ep);
+  });
+  const episodes = all.slice(0, MAX_EPISODES).map((e, i) => ({ ...e, index: i }));
   const pic = str(o.pic);
   return {
     id: str(o.id),
@@ -78,6 +99,8 @@ function normDetail(d, sourceKey) {
     remarks: str(o.remarks),
     score: str(o.score),
     episodes,
+    episodeCount: all.length,
+    truncated: all.length > episodes.length,
     source: sourceKey,
   };
 }
@@ -142,4 +165,4 @@ function normPlay(r, sourceKey) {
   };
 }
 
-module.exports = { str, normCard, normCards, normSections, normDetail, normPlay, mediaTypeOf, dedupeCards };
+module.exports = { str, normCard, normCards, normSections, normDetail, normPlay, mediaTypeOf, dedupeCards, MAX_EPISODES };

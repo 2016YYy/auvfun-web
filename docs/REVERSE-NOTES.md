@@ -90,3 +90,56 @@ detail = { id, name, pic, desc, type, year?, remarks?, score?,
 4. **图床防盗链**：豆瓣图片必须带 `Referer: https://movie.douban.com/`，否则 418。
 5. **HLS 切片**：直接给浏览器 m3u8 会撞 CORS + Referer，必须服务端重写播放列表并代理切片（含 Range）。
 6. **App 的「换源」** 本质是跨源同名搜索，匹配要做去符号归一化。
+
+## 6. 加密源脚本（ENC2）—— 7 个源原本全废，现已解开
+
+远端配置里有一半的 `codeUrl` 拿到的不是 JS 源码，而是一行 `ENC2:<base64>`（少数会是 `ENC1:`）。
+App 的处理在 `p000/lIIllIOOOOO.oOOOOOOOOO(String)`：
+
+```java
+if (text.startsWith("ENC2:") || text.startsWith("ENC1:")) {
+    byte[] raw = Base64.decode(text.substring(5), 0);   // 先去掉所有空白字符
+    if (raw.length > 16) return AnimeGuard.nativeDecryptEnc2(raw);  // ENC1 走 nativeDecryptEnc1
+}
+```
+
+`AnimeGuard` 只是个 JNI 壳，实现在 `lib/arm64-v8a/libanimeguard.so`（9.9 KB），
+导出 `Java_com_qingsong_anime_AnimeGuard_nativeDecryptEnc2`。
+
+**算法（逆向结论）**：AES-256-CBC，IV 全 0，明文前 16 字节是校验/占位块，真正的 JS 从第 17 字节开始。
+
+- 密钥不是在 Java 里硬编码的，而是在 `.rodata` 里由两张 32 字节表和一张置换表拼出来。
+  `nativeDecryptEnc2` 先调用 `0x4e90`，逻辑（伪代码）：
+
+  ```c
+  for (i = 0; i < 32; i += 2) {
+      w = (int)(i * -0x62);                       // 递减常数，低 8 位参与异或
+      a = rodata[0x650 + i]     ^ rodata[0x630 + i]     ^ (w & 0xff);
+      b = rodata[0x650 + i + 1] ^ rodata[0x630 + i + 1] ^ ((w - 0x62) & 0xff);
+      key[rodata[0x5f0 + i]]     = a;             // 0x5f0 是 32 字节置换表
+      key[rodata[0x5f0 + i + 1]] = b;
+  }
+  ```
+
+  算出来是 `3197f193c6d88e820c07e5c8d3f0bca9f3baec3aa378e90d8e04398eb7f121a6`。
+  `.rodata` 里还有整套 AES S 盒与逆 S 盒 / xtime 表（`0x670`–`0x88c`），说明是自带的小型 AES 实现。
+- 复刻实现：`server/runtime/enc2.js`（`decodeScript`），在 `store.js` 取脚本时自动剥壳，
+  磁盘上缓存的是解密后的明文，首次运行会把旧的密文缓存就地转写。
+
+验证：`jcy / wangshu / ghg / dmbus / bandeng / yungui / mimo` 七个源解密后均能正常
+`homeSections/search/detail/play`。注意 `wangshu / dmbus / yungui / ghg` 上游本身没内容
+（搜索恒空），解密只是让它们「活着」，实际播放要靠 jcy / bandeng / mimo。
+
+## 7. 网页版新增的「智能」行为（不来自 App）
+
+| 能力 | 实现 |
+| --- | --- |
+| 源健康度探测 | `server/health.js`：后台并发跑 `config()→homeSections→search`，记录 ok/slow/weak/fail + 延迟，前端选源面板与自动选源都读它 |
+| 自动选源 | 首页 `source=auto`：优先 `playFirst`（跳过 `browseOnly` 的豆瓣）再按延迟排序 |
+| 首页/分类自动兜底 | `withFailover()`：主源失败/空数据就依次试下一个，响应里带 `source/switched/failures`，前端显示提示条 |
+| 跨源同名匹配 | `server/match.js`：8 个源并行搜 → 标题归一化 + 二元组 Dice 相似度 → 拉详情确认有剧集 → 按健康度排序；缓存 10 分钟 |
+| 播放地址校验 | `/api/play?verify=1`：拉前 2KB 判断是不是真视频，死链直接判失败，前端立刻换源 |
+| 自动换源续播 | 前端 `chainPlay()`：当前源 15 秒起不来/播放流报错/卡住 15 秒 → 按匹配到的候选逐个试，成功后保持原进度续播并提示 |
+| 剧集去重 | `normalize.js`：按集名去重，且对「1 / 第01集 / 第1集」这类纯数字命名按集数再合并（海贼王 13009 条 → 1223 条） |
+| 详情减肥 | 对外只发 `{index,name}`，flag 由 `/api/play?source&id&index` 现取（1.3 MB → 36 KB） |
+

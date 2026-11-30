@@ -8,7 +8,9 @@ const { URL } = require('node:url');
 const { loadConfig, sourceList, extras, defaultSourceKey } = require('./config');
 const { getSourceCode, storeFor } = require('./store');
 const { RuntimePool } = require('./runtime/host');
-const { parseSuffixedUrl, proxyBinary, rewritePlaylist, fetchBuffer, isPrivateHost } = require('./media');
+const { parseSuffixedUrl, proxyBinary, rewritePlaylist, fetchBuffer, isPrivateHost, probeMediaUrl } = require('./media');
+const health = require('./health');
+const { createMatcher } = require('./match');
 const N = require('./normalize');
 
 const PORT = Number(process.env.PORT || 8810);
@@ -92,6 +94,27 @@ function parseMaybeJson(raw) {
   }
 }
 
+// ── 源健康度 / 跨源匹配 ────────────────────────────────
+health.setProbe((key, method, args, opts) => callSource(key, method, args, opts));
+const matcher = createMatcher({ callReadOnly, parseMaybeJson });
+
+/** 能在网页端看的源（排除漫画、纯弹幕、被官方关掉的） */
+function videoSources(list) {
+  return (list || []).filter((s) => s.enabled && s.kind !== 'comic' && !s.danmuOnly);
+}
+
+async function sourceKeys() {
+  const cfg = await loadConfig({});
+  return videoSources(sourceList(cfg)).map((s) => s.key);
+}
+
+/** 后台探测还没结论的源，不阻塞当前请求 */
+function kickProbe(keys) {
+  const targets = (keys || []).filter((k) => health.statusOf(k).state === 'unknown');
+  if (!targets.length || health.probing()) return;
+  health.probeAll(targets, { concurrency: 2 }).catch(() => {});
+}
+
 // 轻量缓存（首页/分类这类）
 const cache = new Map();
 function cached(key, ttl, fn) {
@@ -109,6 +132,72 @@ function cached(key, ttl, fn) {
     });
   cache.set(key, { at: Date.now(), value: p });
   return p;
+}
+
+function homeOf(key) {
+  return cached('home:' + key, 5 * 60 * 1000, async () => {
+    const raw = await callReadOnly(key, 'homeSections', [], { timeout: 90000 });
+    return N.normSections(parseMaybeJson(raw), key);
+  });
+}
+
+function catsOf(key) {
+  return cached('cats:' + key, 30 * 60 * 1000, async () => {
+    const raw = await callReadOnly(key, 'categories', []);
+    const arr = parseMaybeJson(raw);
+    return Array.isArray(arr) ? arr : [];
+  });
+}
+
+/** 详情（带 flag，服务端自己用）；对外只发集名 + 索引，flag 太大不外泄 */
+function detailOf(key, id) {
+  return cached(`detail:${key}:${id}`, 3 * 60 * 1000, async () => {
+    const raw = await callReadOnly(key, 'detail', [id], { timeout: 90000 });
+    const d = N.normDetail(parseMaybeJson(raw), key);
+    // 顺便记住这个源能不能出剧集：自动选源时优先能播的
+    health.setCaps(key, { play: d.episodes.length > 0 });
+    return d;
+  });
+}
+
+function publicDetail(d) {
+  return {
+    ...d,
+    episodes: (d.episodes || []).map((e) => ({ index: e.index, name: e.name })),
+  };
+}
+
+/**
+ * 首页/分类这种「哪个源给都一样」的数据：主源挂了自动往下试，
+ * 返回真正出数据的那个源，前端据此静默切换。
+ */
+async function withFailover(kind, requested, loader, { tries = 3, emptyIsFail = true } = {}) {
+  const cfg = await loadConfig({});
+  const list = sourceList(cfg);
+  const keys = videoSources(list).map((s) => s.key);
+  if (!keys.length) throw new Error('配置里没有可用的源');
+  const prefer = requested && keys.includes(requested) ? requested : health.best(keys, { prefer: defaultSourceKey(cfg, list), playFirst: true });
+  const order = [prefer, ...health.fallbacks(keys, prefer)].filter((k, i, a) => a.indexOf(k) === i).slice(0, tries);
+  const failures = [];
+  for (const key of order) {
+    const t0 = Date.now();
+    try {
+      const data = await loader(key);
+      if (emptyIsFail && (!data || !data.length)) {
+        failures.push({ source: key, error: kind === 'home' ? '首页为空' : '没有分类' });
+        health.record(key, 'weak', Date.now() - t0, { err: 'empty' });
+        continue;
+      }
+      health.record(key, 'ok', Date.now() - t0, { caps: { [kind]: true } });
+      return { source: key, requested: requested || '', switched: !!requested && key !== requested, failures };
+    } catch (e) {
+      const msg = String((e && e.message) || e).slice(0, 200);
+      failures.push({ source: key, error: msg });
+      health.record(key, 'fail', Date.now() - t0, { err: msg });
+    }
+  }
+  const hint = failures.map((f) => `${f.source}: ${f.error}`).join('; ');
+  throw new Error(`所有源都拿不到${kind === 'home' ? '首页' : '分类'}（${hint.slice(0, 300)}）`);
 }
 
 // ── 媒体代理 ──────────────────────────────────────────
@@ -210,6 +299,9 @@ async function routeApi(req, res, url) {
   if (p === '/api/bootstrap') {
     const cfg = await loadConfig({ force: q.get('force') === '1' });
     const list = sourceList(cfg);
+    const keys = videoSources(list).map((s) => s.key);
+    const dk = defaultSourceKey(cfg, list);
+    kickProbe(keys);
     return json(res, 200, {
       ok: true,
       sources: list.map((s) => ({
@@ -219,29 +311,55 @@ async function routeApi(req, res, url) {
         kind: s.kind,
         danmuOnly: s.danmuOnly,
         enabled: s.enabled,
+        health: health.statusOf(s.key),
       })),
-      defaultKey: defaultSourceKey(cfg, list),
+      defaultKey: dk,
+      bestKey: health.best(keys, { prefer: dk, playFirst: true }),
       extras: extras(cfg),
     });
   }
 
-  if (p === '/api/home') {
-    const key = q.get('source') || '';
-    const data = await cached('home:' + key, 5 * 60 * 1000, async () => {
-      const raw = await callReadOnly(key, 'homeSections', [], { timeout: 90000 });
-      return N.normSections(parseMaybeJson(raw), key);
+  // 源列表 + 健康度（前端「选源」面板与自动选源都靠它）
+  if (p === '/api/sources') {
+    const cfg = await loadConfig({});
+    const list = sourceList(cfg);
+    const keys = videoSources(list).map((s) => s.key);
+    const dk = defaultSourceKey(cfg, list);
+    if (q.get('probe') === '1') {
+      await health.probeAll(keys, { concurrency: 3 }).catch(() => {});
+    } else {
+      kickProbe(keys);
+    }
+    return json(res, 200, {
+      ok: true,
+      sources: list.map((s) => ({
+        key: s.key,
+        title: s.title,
+        desc: s.desc,
+        kind: s.kind,
+        danmuOnly: s.danmuOnly,
+        enabled: s.enabled,
+        health: health.statusOf(s.key),
+      })),
+      defaultKey: dk,
+      bestKey: health.best(keys, { prefer: dk, playFirst: true }),
+      probing: health.probing(),
     });
-    return json(res, 200, { ok: true, source: key, sections: data });
+  }
+
+  if (p === '/api/home') {
+    const requested = q.get('source') === 'auto' ? '' : q.get('source') || '';
+    const r = await withFailover('home', requested, homeOf);
+    json(res, 200, { ok: true, ...r, sections: await homeOf(r.source) });
+    kickProbe(await sourceKeys().catch(() => []));
+    return;
   }
 
   if (p === '/api/categories') {
-    const key = q.get('source') || '';
-    const data = await cached('cats:' + key, 30 * 60 * 1000, async () => {
-      const raw = await callReadOnly(key, 'categories', []);
-      const arr = parseMaybeJson(raw);
-      return Array.isArray(arr) ? arr : [];
-    });
-    return json(res, 200, { ok: true, source: key, categories: data });
+    const requested = q.get('source') === 'auto' ? '' : q.get('source') || '';
+    const r = await withFailover('categories', requested, catsOf);
+    json(res, 200, { ok: true, ...r, categories: await catsOf(r.source) });
+    return;
   }
 
   if (p === '/api/search') {
@@ -264,8 +382,8 @@ async function routeApi(req, res, url) {
   if (p === '/api/detail') {
     const key = q.get('source') || '';
     const id = q.get('id') || '';
-    const raw = await callReadOnly(key, 'detail', [id], { timeout: 90000 });
-    return json(res, 200, { ok: true, detail: N.normDetail(parseMaybeJson(raw), key) });
+    const d = await detailOf(key, id);
+    return json(res, 200, { ok: true, detail: publicDetail(d) });
   }
 
   if (p === '/api/related') {
@@ -282,9 +400,51 @@ async function routeApi(req, res, url) {
 
   if (p === '/api/play') {
     const key = q.get('source') || '';
-    const flag = q.get('flag') || '';
+    let flag = q.get('flag') || '';
+    // 新契约：只报 source + id + index，flag 由服务端从缓存的详情里取（详情包体因此小一个数量级）
+    if (!flag && q.get('id') && q.get('index') != null) {
+      const d = await detailOf(key, q.get('id'));
+      const ep = d.episodes[Number(q.get('index'))];
+      if (!ep || !ep.flag) return json(res, 200, { ok: true, play: { ok: false, error: '这一集没有播放地址' } });
+      flag = ep.flag;
+    }
+    if (!flag) return fail(res, 400, 'flag or id+index required');
     const raw = await callReadOnly(key, 'play', [flag], { timeout: 120000 });
-    return json(res, 200, { ok: true, play: N.normPlay(parseMaybeJson(raw), key) });
+    const play = N.normPlay(parseMaybeJson(raw), key);
+    // 顺手验一下地址活不活：死链直接判 false，前端立刻换源，不用等播放器超时
+    if (play.ok && play.url && q.get('verify') !== '0') {
+      const hdr = Object.assign({}, play.headers || {});
+      delete hdr.Referer;
+      delete hdr.referer;
+      delete hdr['User-Agent'];
+      delete hdr['user-agent'];
+      const probe = await probeMediaUrl(play.url, {
+        referer: play.referer,
+        ua: play.headers && (play.headers['User-Agent'] || play.headers['user-agent']),
+        headers: hdr,
+        timeout: 9000,
+      });
+      play.reachable = probe.reachable;
+      play.note = probe.note;
+      if (probe.reachable === false) {
+        play.ok = false;
+        play.error = '播放地址已失效：' + probe.note;
+      }
+    }
+    return json(res, 200, { ok: true, play });
+  }
+
+  // 跨源同名匹配：自动换源 / 「其它片源」面板
+  if (p === '/api/match') {
+    const title = q.get('title') || '';
+    if (!title) return fail(res, 400, 'title required');
+    const data = await matcher.find(title, {
+      exclude: q.get('exclude') || '',
+      limit: Math.max(1, Math.min(8, Number(q.get('limit') || 6))),
+      withEpisodes: q.get('episodes') !== '0',
+      want: { name: q.get('ep') || '', index: Number(q.get('epIndex') || 0) },
+    });
+    return json(res, 200, { ok: true, ...data });
   }
 
   if (p === '/api/danmu') {
@@ -328,14 +488,15 @@ async function routeApi(req, res, url) {
     return json(res, 200, { ok: true, result: parsed });
   }
 
-  // 跨源搜索（换源用）：给了 sources 就排前面，其余启用中的源也一起搜
+  // 跨源搜索（搜索页 / 换源用）：给了 sources 就排前面，其余启用中的源也一起搜
   if (p === '/api/multi-search') {
     const kw = q.get('q') || '';
     const pref = (q.get('sources') || '').split(',').filter(Boolean);
     const cfg = await loadConfig({});
-    const list = sourceList(cfg).filter((s) => s.enabled && s.kind !== 'comic' && !s.danmuOnly);
-    const all = [...pref, ...list.map((s) => s.key).filter((k) => !pref.includes(k))];
-    const targets = all.slice(0, Number(q.get('limit') || 8));
+    const list = videoSources(sourceList(cfg));
+    const ranked = health.ranked(list.map((s) => s.key)).filter((x) => x.state !== 'fail');
+    const all = [...pref, ...ranked.map((x) => x.key).filter((k) => !pref.includes(k))];
+    const targets = all.slice(0, Number(q.get('limit') || 9));
     const results = await Promise.allSettled(
       targets.map(async (k) => {
         const raw = await callReadOnly(k, 'search', [kw, 1], { timeout: 45000 });
@@ -345,13 +506,16 @@ async function routeApi(req, res, url) {
     return json(res, 200, {
       ok: true,
       results: results.map((r, i) =>
-        r.status === 'fulfilled' ? r.value : { source: targets[i], items: [], error: String(r.reason && r.reason.message) }
+        r.status === 'fulfilled'
+          ? { ...r.value, health: health.statusOf(targets[i]).state }
+          : { source: targets[i], items: [], error: String(r.reason && r.reason.message), health: health.statusOf(targets[i]).state }
       ),
     });
   }
 
   if (p === '/api/refresh') {
     cache.clear();
+    matcher.clear();
     for (const s of sourceList(await loadConfig({ force: true }))) pool.drop(s.key);
     return json(res, 200, { ok: true });
   }
@@ -458,14 +622,21 @@ function qs(url) {
 }
 
 
-/** 预热：拉配置 + 跑一次默认源的首页，让第一个访客不用等冷启动 */
+/** 预热：拉配置 + 跑一次默认源的首页，并后台探一遍所有源的健康度 */
 async function warmup() {
   const cfg = await loadConfig({});
-  const list = sourceList(cfg).filter((s) => s.enabled && s.kind !== 'comic' && !s.danmuOnly);
+  const list = videoSources(sourceList(cfg));
   if (!list.length) return;
-  const pick = list.find((s) => s.key === defaultSourceKey(cfg, list)) || list[0];
-  const raw = await callSource(pick.key, 'homeSections', [], { timeout: 90000 });
-  console.log(`[warmup] ${pick.key} ok, ${String(raw).length} bytes`);
+  const keys = list.map((s) => s.key);
+  const pick = health.best(keys, { prefer: defaultSourceKey(cfg, list) });
+  try {
+    const raw = await callSource(pick.key, 'homeSections', [], { timeout: 90000 });
+    console.log(`[warmup] ${pick.key} ok, ${String(raw).length} bytes`);
+  } catch (e) {
+    console.log(`[warmup] ${pick.key} failed: ${e.message}`);
+  }
+  // 探完所有源，前端第一次打开就能按健康度自动选源
+  health.probeAll(keys, { concurrency: 2 }).catch(() => {});
 }
 
 module.exports = { handle, routeApi, serveStatic, warmup };

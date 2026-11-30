@@ -130,8 +130,7 @@ async function proxyBinary(req, res, target, opts) {
   upstream.on('error', () => res.destroy());
 }
 
-/** m3u8 重写：把切片/key/子播放列表全部改走本机代理 */
-function rewritePlaylist(text, baseUrl, makeUrl) {
+/** m3u8 重写：把切片/key/子播放列表全部改走本机代理 */function rewritePlaylist(text, baseUrl, makeUrl) {
   const lines = String(text).split(/\r?\n/);
   const out = [];
   let nextIsPlaylist = false;
@@ -167,4 +166,45 @@ function rewritePlaylist(text, baseUrl, makeUrl) {
   return out.join('\n');
 }
 
-module.exports = { parseSuffixedUrl, proxyBinary, rewritePlaylist, fetchBuffer, isPrivateHost, guessType, UA };
+/**
+ * 判断播放地址是否真的活着（防止把死链丢给播放器，让前端干等到超时）。
+ * 只读前 2KB，超时/连不上算「不确定」而不是「死」。
+ * @returns {Promise<{reachable:true|false|null, note:string}>}
+ */
+async function probeMediaUrl(url, { referer, ua, headers, timeout = 8000 } = {}) {
+  let res;
+  try {
+    res = await requestStream(url, null, {
+      headers: buildHeaders({ referer, ua, extra: headers, range: 'bytes=0-2047' }),
+      timeout,
+    });
+  } catch (e) {
+    return { reachable: null, note: 'timeout:' + String(e.message || e) };
+  }
+  const status = res.statusCode || 0;
+  if (status >= 400) {
+    res.resume();
+    return { reachable: false, note: 'HTTP ' + status };
+  }
+  const ct = String(res.headers['content-type'] || '').toLowerCase();
+  let head = '';
+  try {
+    for await (const chunk of res) {
+      head += chunk.toString('latin1');
+      if (head.length >= 1024) break;
+    }
+  } catch {}
+  try {
+    res.destroy();
+  } catch {}
+  if (head.includes('#EXTM3U')) return { reachable: true, note: 'hls' };
+  if (/^(video|audio)\//.test(ct) || /octet-stream/.test(ct)) return { reachable: true, note: ct };
+  if (/text\/html|application\/json|text\/plain/.test(ct)) {
+    // 有些直链不带 content-type，靠扩展名兜底
+    if (/\.(mp4|m3u8|flv|mkv|mpd)(\?|$)/i.test(url)) return { reachable: true, note: ct };
+    return { reachable: false, note: '返回了网页而不是视频（' + (ct || 'unknown') + '）' };
+  }
+  return { reachable: true, note: ct || 'unknown' };
+}
+
+module.exports = { parseSuffixedUrl, proxyBinary, rewritePlaylist, fetchBuffer, isPrivateHost, guessType, probeMediaUrl, UA };

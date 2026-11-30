@@ -21,31 +21,61 @@ App 本身没有写死任何片源——它是个 **JS 数据源宿主**：启�
 | --- | --- |
 | 首页分区 / 轮播（来自各源 `homeSections()`） | ✅ |
 | 分类 + 多维筛选（`categories()` / `searchFiltered()`） | ✅ |
-| 搜索（当前源优先 + 自动跨源聚合） | ✅ |
-| 详情 / 选集 / 相关推荐 | ✅ |
+| 搜索（跨源聚合去重，一部番一张卡，标「N 个源」） | ✅ |
+| 详情 / 选集（上千集自动分页）/ 相关推荐 | ✅ |
 | 在线播放：HLS(m3u8)/MP4/FLV，hls.js 自适应码率 | ✅ |
 | 播放器：倍速、音量、全屏、画中画、快捷键、自动下一集 | ✅ |
-| 续播（每 5 秒记一次进度，回来接着看） | ✅ |
-| 换源（同名番剧在其他源的自动匹配，详情页与播放器内都能切） | ✅ |
-| 追番记录 / 收藏（localStorage） | ✅ |
+| **自动选源**：按实测可用性/延迟挑源，不用你手动试 | ✅ |
+| **自动换源**：这个源播不了/卡住，自己换到别的源并接着原进度播 | ✅ |
+| 续播（每 5 秒记一次进度）+ 首页「继续观看」 | ✅ |
+| 追番记录 / 收藏（localStorage，同名番剧合并，不按源重复） | ✅ |
+| 手机端：底部导航、搜索浮层、播放器抽屉式选集 | ✅ |
 | 弹幕（走源的 `danmu()`，含「弹幕专用源」回退） | ⚠️ 取决于上游，链路已通 |
 | 广告、社区、房间、商城、签到、答题、投屏、下载 | ❌ 故意不做 |
 
-浏览型源（如豆瓣 `douban`）只提供索引没有片源，详情页会自动给出「去其他源找播放地址」。
+浏览型源（如豆瓣 `douban`）只提供索引没有片源：详情页会**直接**在后台找到能播的源并跳过去，
+不用你手动点「换个源」。
+
+## 怎么做到「不会卡在一个坏源上」
+
+这是网页版相对 App 多加的一层，链路是这样的：
+
+1. **探活**（`server/health.js`）：后台并发跑每个源的 `config() → homeSections() → search()`，
+   记下 `ok / slow / weak / fail`、耗时与能力标记（能不能播、是不是只读源）。前端「数据源」面板里的
+   绿/蓝/黄/红点就是它。
+2. **自动选源**：首页请求带 `source=auto`，服务端从健康度里挑，**优先能播的源**（跳过只读源）。
+3. **首页/分类兜底**（`withFailover`）：主源报错或返回空，就按健康度依次试下一个，
+   响应里带 `source / switched / failures`，前端只显示一条「已自动切到 X」的提示。
+4. **播放地址校验**：`/api/play?verify=1` 先拉前 2KB 判断是不是真视频，死链当场判失败——
+   不让播放器干等 30 秒。
+5. **播放中自动换源**（前端 `chainPlay`）：起播 15 秒没画面、播放流报错、或播着卡住 15 秒，
+   就按跨源匹配结果逐个试，成功后**保留当前进度**继续播，并提示「已自动切换到 X」。
+6. **跨源匹配**（`server/match.js`）：8 个源并行搜索 → 标题归一化 + 二元组相似度 → 拉详情确认有剧集 →
+   按健康度排序。自动换源只在相似度 ≥ 0.75 时才动手（避免跳到名字相近的另一部番），
+   不完全同名的只放进「片源」面板里让你自己点。
+
 
 ## 界面
 
-| 首页 | 分类 / 筛选 |
+| 首页（含继续观看） | 数据源（带可用性/延迟） |
 | --- | --- |
-| ![home](docs/screenshots/home.png) | ![category](docs/screenshots/category.png) |
+| ![home](docs/screenshots/home.png) | ![sources](docs/screenshots/sources.png) |
 
-| 详情 / 选集 | 播放器 |
+| 分类 / 筛选 | 跨源搜索（合并同名） |
+| --- | --- |
+| ![category](docs/screenshots/category.png) | ![search](docs/screenshots/search.png) |
+
+| 详情 / 选集 / 片源 | 播放器 |
 | --- | --- |
 | ![detail](docs/screenshots/detail.png) | ![player](docs/screenshots/player.png) |
 
-| 换源 | 追番记录 |
+| 播放中换源 | 追番记录 |
 | --- | --- |
 | ![switch](docs/screenshots/switch-source.png) | ![history](docs/screenshots/history.png) |
+
+| 手机 · 首页 | 手机 · 详情 |
+| --- | --- |
+| ![m-home](docs/screenshots/mobile-home.png) | ![m-detail](docs/screenshots/mobile-detail.png) |
 
 ---
 
@@ -138,11 +168,14 @@ anime-web/
 │  ├─ app.js                # 可移植 handler：REST API + 静态文件 + 媒体代理
 │  ├─ index.js              # 本地/容器入口：http.createServer(handle)
 │  ├─ config.js             # 远端配置：AUVENC(AES-256-GCM) 解密 → 源清单
-│  ├─ store.js              # JS 源脚本缓存 + 每个源的 getItem/setItem 持久化
+│  ├─ store.js              # JS 源脚本缓存（含 ENC2 密文自动解密）+ 每个源的 KV
+│  ├─ health.js             # 源健康度探测/排序（自动选源、自动换源的依据）
+│  ├─ match.js              # 跨源同名匹配（标题归一化 + 相似度 + 剧集对齐）
 │  ├─ normalize.js          # 各源返回的卡片/详情/播放结果统一成前端契约
-│  ├─ media.js              # 图片 / m3u8 / 切片代理（防盗链、Range、CORS）
+│  ├─ media.js              # 图片 / m3u8 / 切片代理（防盗链、Range、CORS）+ 死链探测
 │  └─ runtime/
 │     ├─ prelude.js         # 从 APK 原样搬来的 JS 垫片（内置 API 契约）
+│     ├─ enc2.js            # ENC1/ENC2 加密源脚本解密（AES-256-CBC，见逆向记录第 6 节）
 │     ├─ worker.js          # 每个源一个 worker：QuickJS 等价沙箱 + 同步 IO 桥
 │     ├─ host.js            # worker 池、CookieJar、媒体嗅探、超时/回收
 │     └─ crypto.js          # __JB 的 AES/DES/3DES/RSA/HMAC/PBKDF2/gzip…
@@ -172,37 +205,44 @@ worker(源脚本, 阻塞)  --postMessage-->  主线程(异步 fetch/嗅探)
 于是 `request()` 依旧是「调用即返回字符串」，插件一行都不用改。
 Cookie、重定向、gzip、charset、超时语义都与 App 的 OkHttp 行为对齐（含「脚本自己写 Accept-Encoding 就不透明解压」这个坑）。
 
+顺带解开了 App 的**加密源脚本**：一半的 `codeUrl` 返回的是 `ENC2:<base64>`，原生库用 AES-256-CBC
+（密钥由 `.rodata` 里三张表异或拼出）解出 JS。实现见 `server/runtime/enc2.js`，
+推导过程见 `docs/REVERSE-NOTES.md` 第 6 节 —— 不解这一层，17 个源里有 7 个是「连上都用不了」。
+
 ---
 
 ## 后端 API
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /api/bootstrap` | 源清单 + 排行榜/排期/弹幕等扩展配置 |
-| `GET /api/home?source=` | 首页分区 |
-| `GET /api/categories?source=` | 分类与筛选项 |
+| `GET /api/bootstrap` | 源清单 + 健康度 + 排行榜/排期/弹幕等扩展配置 |
+| `GET /api/sources[?probe=1]` | 源清单 + 健康度（`probe=1` 会现场把每个源探一遍） |
+| `GET /api/home?source=auto\|<key>` | 首页分区；主源挂了自动往下试，返回真正供数据的源 |
+| `GET /api/categories?source=` | 分类与筛选项（同样自动兜底） |
 | `GET /api/search?source=&q=&page=` | 单源搜索 |
 | `GET /api/search-filtered?source=&cat=&filters=&page=` | 分类筛选 |
-| `GET /api/detail?source=&id=` | 详情 + 选集（`episodes[].flag` 就是传给 `play()` 的值） |
-| `GET /api/play?source=&flag=` | 解析播放地址，返回 `playUrl`（已走代理） |
+| `GET /api/detail?source=&id=` | 详情 + 选集（只回 `{index,name}`，flag 不外发） |
+| `GET /api/play?source=&id=&index=&verify=1` | 解析播放地址 + 探活；也兼容旧的 `flag=` 形式 |
+| `GET /api/match?title=&exclude=&ep=&epIndex=` | 跨源同名匹配（含「这一集」在别源的序号） |
 | `GET /api/related?source=&id=` | 相关推荐 |
-| `GET /api/multi-search?q=&sources=` | 跨源搜索（换源用） |
+| `GET /api/multi-search?q=&sources=` | 跨源搜索（搜索页 / 换源用） |
 | `GET /api/danmu?source=&payload=` | 弹幕，源没有就退到弹幕专用源 |
 | `POST /api/call` | 万能调用：`{source, method, args}` → 调源的任意契约函数 |
 | `GET /api/img?u=&ref=&ua=` | 图片代理（支持 `url@Referer=…@User-Agent=…` 语法） |
 | `GET /api/hls?u=&ref=&ua=` | m3u8 代理 + 切片地址重写 |
 | `GET /api/seg?u=&ref=&ua=` | 切片/视频流代理（透传 Range） |
-| `GET /api/refresh` | 清空配置/源缓存 |
+| `GET /api/refresh` | 清空配置/源缓存/匹配缓存 |
 
 ---
 
 ## 已知限制（都是上游或平台层面的）
 
-1. **需要 App 内验证码/登录的源**：`play()` 会返回 `needBind/needLogin`，网页版没有验证码通道，会提示直接换源。
+1. **需要 App 内验证码/登录的源**：`play()` 会返回 `needBind/needLogin`，网页版没有验证码通道，会自动换源。
 2. **弹幕**：`danmu()` 依赖第三方弹幕站，上游 400/限流时就是空的；链路本身是通的。
 3. **加密封装/私有 DRM** 的源无法直接播，需要源脚本自己解（本仓库不碰）。
 4. 源是第三方 JS，行为与可用性随上游变化；`/api/refresh` 可强制重拉。
 5. 只做观看链路：账号、社区、弹幕发送、下载、投屏、广告解锁一律未实现。
+6. **源站自己的 CDN 挂了/限地区**（比如某些源的切片走 `byteimg`，非中国大陆 IP 直连 403）：这类只能靠自动换源绕过去。
 
 ---
 
@@ -210,7 +250,10 @@ Cookie、重定向、gzip、charset、超时语义都与 App 的 OkHttp 行为�
 
 - **加一个源**：不用改代码。改远端配置（或本地 `data/cache/remote-config.json`）的 `sources.items`，
   指向新的 `codeUrl` 即可；契约见 `docs/REVERSE-NOTES.md`。
-- **调播放器**：`web/app.js` 里 `openPlayer/playCurrent`；hls.js 参数在 `Hls` 初始化处。
+- **调播放器**：`public/app.js` 里 `openPlayer / playEpisode / chainPlay`；自动换源的判定（15 秒起播超时、
+  卡顿 15 秒、相似度门槛 0.75）都在这一块。
+- **调选源策略**：`server/health.js` 的 `ranked/best`；`/api/home` 用 `withFailover` 兜底。
+- **调跨源匹配**：`server/match.js` 的 `similarity()`（阈值 `THRESHOLD`）与 `mapEpisode()`（跨源对集）。
 - **调代理**：防盗链/Referer 规则在 `server/media.js`，图片按域名自动补 Referer。
 - **调试某个源**：`DEBUG_SOURCES=1` 会把源里的 `log()` 打到控制台；`DEBUG_HTTP=1` 打请求耗时。
 
