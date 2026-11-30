@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { backend } from '@/lib/endpoints';
-import { cn, dec, enc, fmtTime, nameKey, shortType, validScore, validYear } from '@/lib/format';
+import { cleanName, cn, dec, enc, fmtTime, nameKey, remarkChips, shortType, validScore, validYear } from '@/lib/format';
 import type { Candidate, Card, Detail } from '@/lib/types';
 import { activeKey, healthRank, useApp } from '@/store/app';
 import { Button } from '@/components/ui/Button';
@@ -106,8 +106,8 @@ export function DetailPage() {
         <div className="space-y-3">
           <Skeleton className="h-8 w-2/3 rounded-lg" />
           <Skeleton className="h-5 w-1/3 rounded-md" />
-          <Skeleton className="h-20 w-full rounded-xl" />
-          <Skeleton className="h-11 w-56 rounded-full" />
+          <Skeleton className="h-20 w-full rounded-[3px]" />
+          <Skeleton className="h-11 w-56 rounded-[3px]" />
         </div>
       </div>
     );
@@ -136,7 +136,7 @@ export function DetailPage() {
 
       <div className="relative flex flex-col gap-6 md:flex-row md:gap-8">
         <div className="shrink-0">
-          <div className="aspect-[2/3] w-[132px] overflow-hidden rounded-2xl bg-surface-2 ring-1 ring-white/15 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.95)] sm:w-[168px] md:w-[228px]">
+          <div className="aspect-[2/3] w-[132px] overflow-hidden rounded-[3px] bg-surface ring-1 ring-line sm:w-[168px] md:w-[228px]">
             {detail.pic ? (
               <img src={detail.pic} alt={detail.name} className="h-full w-full object-cover" />
             ) : (
@@ -146,7 +146,7 @@ export function DetailPage() {
         </div>
 
         <div className="min-w-0 flex-1">
-          <h1 className="text-[clamp(22px,3vw,34px)] font-black leading-tight tracking-tight text-fg">{detail.name}</h1>
+          <h1 className="text-[clamp(22px,2.8vw,34px)] font-bold leading-tight tracking-tight text-fg">{cleanName(detail.name)}</h1>
 
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             {validScore(detail.score) && (
@@ -157,8 +157,10 @@ export function DetailPage() {
             )}
             {validYear(detail.year) && <Badge>{validYear(detail.year)}</Badge>}
             {shortType(detail.type) && <Badge>{shortType(detail.type)}</Badge>}
-            {detail.remarks && <Badge>{detail.remarks}</Badge>}
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-ok/10 px-2 py-0.5 text-[11px] font-medium text-ok ring-1 ring-inset ring-ok/25">
+            {remarkChips(detail).map((c) => (
+              <Badge key={c}>{c}</Badge>
+            ))}
+            <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-ok/40 px-1.5 py-0.5 text-[11px] font-medium text-ok">
               <HealthDot state={sources.find((s) => s.key === effectiveSource)?.health.state ?? 'unknown'} />
               {label(effectiveSource)}
             </span>
@@ -235,11 +237,11 @@ function Backdrop({ pic }: { pic?: string }) {
   return (
     <div className="pointer-events-none absolute -inset-x-4 -top-5 -z-10 h-[360px] overflow-hidden md:h-[420px]">
       <div
-        className="absolute inset-0 scale-[1.7] bg-cover bg-center opacity-90 blur-2xl saturate-125"
+        className="absolute inset-0 scale-[1.7] bg-cover bg-center opacity-55 blur-[26px]"
         style={{ backgroundImage: `url("${pic}")` }}
       />
       <div className="absolute inset-0 bg-gradient-to-r from-bg from-[22%] via-bg/85 via-[42%] to-transparent to-[88%]" />
-      <div className="absolute inset-0 bg-gradient-to-b from-bg/25 via-bg/60 to-bg" />
+      <div className="absolute inset-0 bg-gradient-to-b from-bg/55 via-bg/75 to-bg" />
     </div>
   );
 }
@@ -309,8 +311,8 @@ function SourceStrip({
       <div className="flex flex-wrap gap-2">
         {cands === null && (
           <>
-            <Skeleton className="h-7 w-24 rounded-full" />
-            <Skeleton className="h-7 w-20 rounded-full" />
+            <Skeleton className="h-7 w-24 rounded-[3px]" />
+            <Skeleton className="h-7 w-20 rounded-[3px]" />
           </>
         )}
         {others.map((c) => (
@@ -319,7 +321,7 @@ function SourceStrip({
             type="button"
             onClick={() => onPick(c)}
             title={`换到「${label(c.source)}」`}
-            className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-1 text-[12px] text-fg-dim ring-1 ring-inset ring-white/[0.08] transition-all hover:bg-white/[0.1] hover:text-fg"
+            className="inline-flex items-center gap-1.5 rounded-[3px] border border-line bg-surface px-2.5 py-1 text-[12px] text-fg-dim transition-colors hover:border-fg-faint hover:text-fg"
           >
             <HealthDot state={healthOf(c.source).state} />
             <span className="max-w-[9rem] truncate">{label(c.source)}</span>
@@ -372,14 +374,14 @@ function EpisodeGrid({
                 aria-label="上一批"
                 disabled={page === 0}
                 onClick={() => setPageStart(Math.max(0, pageStart - EPS_PER_PAGE))}
-                className="grid size-7 place-items-center rounded-lg bg-white/[0.05] text-fg-dim ring-1 ring-inset ring-white/10 transition-colors hover:text-fg disabled:opacity-30"
+                className="grid size-7 place-items-center rounded-[3px] border border-line text-fg-dim transition-colors hover:border-fg-faint hover:text-fg disabled:opacity-30"
               >
                 <Icon name="chevron-left" size={15} />
               </button>
               <select
                 value={page}
                 onChange={(e) => setPageStart(Number(e.target.value) * EPS_PER_PAGE)}
-                className="h-7 rounded-lg bg-white/[0.05] px-1.5 text-[12px] text-fg-dim outline-none ring-1 ring-inset ring-white/10"
+                className="h-7 rounded-[3px] border border-line bg-surface px-1.5 text-[12px] text-fg-dim outline-none"
               >
                 {Array.from({ length: pages }).map((_, i) => (
                   <option key={i} value={i} className="bg-[#12151d]">
@@ -392,7 +394,7 @@ function EpisodeGrid({
                 aria-label="下一批"
                 disabled={pageStart + EPS_PER_PAGE >= total}
                 onClick={() => setPageStart(pageStart + EPS_PER_PAGE)}
-                className="grid size-7 place-items-center rounded-lg bg-white/[0.05] text-fg-dim ring-1 ring-inset ring-white/10 transition-colors hover:text-fg disabled:opacity-30"
+                className="grid size-7 place-items-center rounded-[3px] border border-line text-fg-dim transition-colors hover:border-fg-faint hover:text-fg disabled:opacity-30"
               >
                 <Icon name="chevron-right" size={15} />
               </button>
@@ -412,12 +414,12 @@ function EpisodeGrid({
               title={ep.name}
               onClick={() => onPlay(ep.index)}
               className={cn(
-                'relative truncate rounded-xl px-2 py-2 text-[12.5px] transition-all',
+                'relative truncate rounded-[3px] px-2 py-2 text-[12.5px] transition-colors',
                 current
-                  ? 'brand-gradient font-semibold text-white shadow-[0_8px_20px_-10px_rgba(124,107,255,0.9)]'
+                  ? 'bg-brand font-semibold text-[#14181c]'
                   : seen
-                    ? 'bg-white/[0.04] text-fg-faint ring-1 ring-inset ring-white/[0.06] hover:bg-white/[0.08] hover:text-fg-dim'
-                    : 'bg-white/[0.05] text-fg-dim ring-1 ring-inset ring-white/[0.08] hover:bg-white/[0.1] hover:text-fg'
+                    ? 'bg-surface text-fg-faint hover:bg-surface-2 hover:text-fg-dim'
+                    : 'bg-surface text-fg-dim hover:bg-surface-2 hover:text-fg'
               )}
             >
               {ep.name}

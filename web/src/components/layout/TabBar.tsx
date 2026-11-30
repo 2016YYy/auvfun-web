@@ -14,7 +14,7 @@ export function TabBar() {
 
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 md:hidden">
-      <div className="glass safe-bottom border-t border-white/[0.07]">
+      <div className="safe-bottom border-t border-line bg-bg">
         <div className="flex h-[58px] items-stretch">
           {ITEMS.map((item) => {
             const active =
@@ -29,7 +29,7 @@ export function TabBar() {
                 )}
               >
                 {active && (
-                  <span className="absolute top-0 h-[2.5px] w-6 rounded-full brand-gradient" aria-hidden />
+                  <span className="absolute top-0 h-[2px] w-6 bg-brand" aria-hidden />
                 )}
                 <Icon name={item.icon} size={20} className={active ? 'text-brand-2' : undefined} />
                 {item.label}

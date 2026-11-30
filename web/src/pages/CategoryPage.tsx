@@ -230,10 +230,10 @@ function CategoryBrowser({
             type="button"
             onClick={() => pickCat(c)}
             className={cn(
-              'shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all',
+              'shrink-0 rounded-[3px] px-3 py-1.5 text-[13px] font-medium transition-colors',
               c === active
-                ? 'brand-gradient text-white shadow-[0_8px_22px_-10px_rgba(124,107,255,0.9)]'
-                : 'bg-white/[0.05] text-fg-dim ring-1 ring-inset ring-white/[0.08] hover:bg-white/[0.09] hover:text-fg'
+                ? 'bg-brand text-[#14181c] font-semibold'
+                : 'border border-line text-fg-dim hover:border-fg-faint hover:text-fg'
             )}
           >
             {c.title || c.name || c.key || '推荐'}
@@ -242,7 +242,7 @@ function CategoryBrowser({
       </div>
 
       {filterDefs.length > 0 && (
-        <div className="mb-5 space-y-2 rounded-2xl bg-white/[0.025] p-3 ring-1 ring-inset ring-white/[0.06]">
+        <div className="mb-5 space-y-2 rounded-[3px] border border-line bg-surface/50 p-3">
           {filterDefs.map((f) => (
             <div key={f.key} className="flex items-start gap-3">
               <div className="w-11 shrink-0 pt-1 text-[11.5px] text-fg-faint">{f.name || f.key}</div>

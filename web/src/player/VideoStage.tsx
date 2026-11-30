@@ -112,7 +112,7 @@ export function VideoStage({ engine, snap, title, subtitle, onExit, panel, onTog
           type="button"
           onClick={() => onTogglePanel('src')}
           className={cn(
-            'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors',
+            'flex items-center gap-1.5 rounded-[3px] px-3 py-1.5 text-[12px] font-medium transition-colors',
             panel === 'src' ? 'bg-white/20 text-white' : 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white'
           )}
         >
@@ -123,7 +123,7 @@ export function VideoStage({ engine, snap, title, subtitle, onExit, panel, onTog
           type="button"
           onClick={() => onTogglePanel('eps')}
           className={cn(
-            'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors',
+            'flex items-center gap-1.5 rounded-[3px] px-3 py-1.5 text-[12px] font-medium transition-colors',
             panel === 'eps' ? 'bg-white/20 text-white' : 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white'
           )}
         >
@@ -209,7 +209,7 @@ export function VideoStage({ engine, snap, title, subtitle, onExit, panel, onTog
               <Icon name={snap.muted || snap.volume === 0 ? 'volume-off' : 'volume'} size={19} />
             </CtrlBtn>
             {menu === 'volume' && (
-              <div className="absolute bottom-full left-1/2 mb-2 w-40 -translate-x-1/2 rounded-xl bg-[#12151d]/95 p-3 ring-1 ring-white/10 backdrop-blur-xl">
+              <div className="absolute bottom-full left-1/2 mb-2 w-40 -translate-x-1/2 rounded-[4px] border border-line bg-[#14181c]/97 p-3">
                 <input
                   type="range"
                   aria-label="音量"
@@ -230,7 +230,7 @@ export function VideoStage({ engine, snap, title, subtitle, onExit, panel, onTog
             type="button"
             onClick={() => engine.toggleDanmaku()}
             className={cn(
-              'rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors',
+              'rounded-[3px] px-2 py-1 text-[11.5px] font-medium transition-colors',
               snap.danmakuOn ? 'bg-white/15 text-white' : 'text-white/45 hover:text-white/80'
             )}
           >
@@ -241,12 +241,12 @@ export function VideoStage({ engine, snap, title, subtitle, onExit, panel, onTog
             <button
               type="button"
               onClick={() => setMenu((m) => (m === 'speed' ? null : 'speed'))}
-              className="rounded-full px-2 py-1 text-[11.5px] font-medium text-white/75 transition-colors hover:text-white"
+              className="rounded-[3px] px-2 py-1 text-[11.5px] font-medium text-white/75 transition-colors hover:text-white"
             >
               {snap.speed}x
             </button>
             {menu === 'speed' && (
-              <div className="absolute bottom-full right-0 mb-2 w-24 overflow-hidden rounded-xl bg-[#12151d]/95 py-1 ring-1 ring-white/10 backdrop-blur-xl">
+              <div className="absolute bottom-full right-0 mb-2 w-24 overflow-hidden rounded-[4px] border border-line bg-[#14181c]/97 py-1">
                 {SPEEDS.map((sp) => (
                   <button
                     key={sp}
@@ -276,7 +276,7 @@ export function VideoStage({ engine, snap, title, subtitle, onExit, panel, onTog
                 const next = snap.qualities[idx + 1];
                 engine.setLevel(next ? next.i : -1);
               }}
-              className="rounded-full px-2 py-1 text-[11.5px] font-medium text-white/75 transition-colors hover:text-white"
+              className="rounded-[3px] px-2 py-1 text-[11.5px] font-medium text-white/75 transition-colors hover:text-white"
             >
               {snap.level < 0 ? '自动' : (snap.qualities.find((q) => q.i === snap.level)?.label ?? '自动')}
             </button>
@@ -311,7 +311,7 @@ function CtrlBtn({
       title={label}
       aria-label={label}
       onClick={onClick}
-      className="grid size-9 place-items-center rounded-full transition-colors hover:bg-white/15"
+      className="grid size-9 place-items-center rounded-[3px] transition-colors hover:bg-white/15"
     >
       {children}
     </button>

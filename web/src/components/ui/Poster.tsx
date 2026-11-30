@@ -1,11 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { cn } from '@/lib/format';
-
-const hashHue = (s: string) => {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
-  return h;
-};
 
 interface PosterProps {
   src?: string;
@@ -16,22 +10,16 @@ interface PosterProps {
   eager?: boolean;
 }
 
-/** 海报：加载中 / 失败都有体面兜底，不留白块 */
+/** 海报：加载中 / 失败都有兜底 —— 纯色底 + 首字，不做花哨渐变 */
 export function Poster({ src, name, className, imgClassName, eager }: PosterProps) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  const hue = useMemo(() => hashHue(name || '?'), [name]);
 
   return (
-    <div className={cn('relative overflow-hidden bg-surface-2', className)}>
+    <div className={cn('relative overflow-hidden bg-surface', className)}>
       {(!loaded || failed) && (
-        <div
-          className="absolute inset-0 grid place-items-center"
-          style={{
-            background: `radial-gradient(120% 90% at 20% 0%, hsl(${hue} 46% 26%) 0%, hsl(${(hue + 40) % 360} 34% 14%) 55%, #101219 100%)`,
-          }}
-        >
-          <span className="select-none text-[clamp(18px,22%,44px)] font-black text-white/25">
+        <div className="absolute inset-0 grid place-items-center bg-surface">
+          <span className="select-none text-[clamp(16px,20%,38px)] font-bold text-fg-faint/70">
             {(name || '?').slice(0, 1)}
           </span>
         </div>
@@ -46,7 +34,7 @@ export function Poster({ src, name, className, imgClassName, eager }: PosterProp
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
           className={cn(
-            'relative h-full w-full object-cover transition-opacity duration-500',
+            'relative h-full w-full object-cover transition-opacity duration-300',
             loaded ? 'opacity-100' : 'opacity-0',
             imgClassName
           )}

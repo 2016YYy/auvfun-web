@@ -64,7 +64,7 @@ function TabBtn({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors',
+        'flex items-center gap-1.5 rounded-[3px] px-3 py-1.5 text-[12.5px] font-medium transition-colors',
         active ? 'bg-white/[0.1] text-fg' : 'text-fg-dim hover:text-fg'
       )}
     >
@@ -107,7 +107,7 @@ function EpisodeList({ engine, snap }: { engine: PlayerEngine; snap: PlayerSnaps
             type="button"
             disabled={start === 0}
             onClick={() => setStart(Math.max(0, start - PAGE))}
-            className="grid size-6 place-items-center rounded-md bg-white/[0.05] text-fg-dim disabled:opacity-30"
+            className="grid size-6 place-items-center rounded-[3px] border border-line text-fg-dim disabled:opacity-30"
             aria-label="上一批"
           >
             <Icon name="chevron-left" size={14} />
@@ -115,7 +115,7 @@ function EpisodeList({ engine, snap }: { engine: PlayerEngine; snap: PlayerSnaps
           <select
             value={Math.floor(start / PAGE)}
             onChange={(e) => setStart(Number(e.target.value) * PAGE)}
-            className="h-7 flex-1 rounded-md bg-white/[0.05] px-1 text-center text-[11.5px] text-fg-dim outline-none ring-1 ring-inset ring-white/10"
+            className="h-7 flex-1 rounded-[3px] border border-line bg-surface px-1 text-center text-[11.5px] text-fg-dim outline-none"
           >
             {Array.from({ length: pages }).map((_, i) => (
               <option key={i} value={i} className="bg-[#12151d]">
@@ -127,7 +127,7 @@ function EpisodeList({ engine, snap }: { engine: PlayerEngine; snap: PlayerSnaps
             type="button"
             disabled={start + PAGE >= total}
             onClick={() => setStart(start + PAGE)}
-            className="grid size-6 place-items-center rounded-md bg-white/[0.05] text-fg-dim disabled:opacity-30"
+            className="grid size-6 place-items-center rounded-[3px] border border-line text-fg-dim disabled:opacity-30"
             aria-label="下一批"
           >
             <Icon name="chevron-right" size={14} />
@@ -149,7 +149,7 @@ function EpisodeList({ engine, snap }: { engine: PlayerEngine; snap: PlayerSnaps
               className={cn(
                 'truncate rounded-lg px-1.5 py-2 text-[12px] transition-all',
                 current
-                  ? 'brand-gradient font-semibold text-white'
+                  ? 'bg-brand font-semibold text-[#14181c]'
                   : seen
                     ? 'bg-white/[0.03] text-fg-faint hover:bg-white/[0.07] hover:text-fg-dim'
                     : 'bg-white/[0.05] text-fg-dim hover:bg-white/[0.1] hover:text-fg'
@@ -178,7 +178,7 @@ function SourceList({ engine, snap }: { engine: PlayerEngine; snap: PlayerSnapsh
 
   return (
     <div className="space-y-1.5">
-      <div className="mb-2 flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-2 ring-1 ring-inset ring-white/10">
+      <div className="mb-2 flex items-center gap-2 rounded-[3px] border border-line bg-surface px-2.5 py-2">
         <HealthDot state={healthOf(snap.source).state} />
         <span className="flex-1 truncate text-[12.5px] text-fg">当前：{label(snap.source)}</span>
         <Badge tone="brand">正在用</Badge>
@@ -207,7 +207,7 @@ function SourceList({ engine, snap }: { engine: PlayerEngine; snap: PlayerSnapsh
             disabled={same}
             onClick={() => void engine.switchSource(c)}
             className={cn(
-              'flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left transition-colors',
+              'flex w-full items-center gap-2 rounded-[3px] px-2.5 py-2 text-left transition-colors',
               same ? 'bg-white/[0.04] opacity-60' : 'hover:bg-white/[0.07]'
             )}
           >

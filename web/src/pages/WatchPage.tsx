@@ -187,7 +187,7 @@ export function WatchPage() {
               className="absolute inset-0 bg-black/55 animate-fade"
               onClick={() => setPanel(null)}
             />
-            <div className="animate-[sheetUp_.26s_cubic-bezier(.22,1,.36,1)] absolute inset-x-0 bottom-0 h-[68vh] overflow-hidden rounded-t-[22px] border-t border-white/12 bg-[#0c0f16] shadow-[0_-24px_70px_-16px_rgba(0,0,0,0.95)]">
+            <div className="animate-[sheetUp_.26s_cubic-bezier(.22,1,.36,1)] absolute inset-x-0 bottom-0 h-[68vh] overflow-hidden rounded-t-[6px] border-t border-line bg-surface shadow-[0_-18px_50px_-18px_rgba(0,0,0,0.95)]">
               <div className="pointer-events-none absolute left-1/2 top-2 z-10 h-1 w-9 -translate-x-1/2 rounded-full bg-white/25" />
               <PlayerPanel engine={engine} snap={snap} tab={panel} onTab={setPanel} onClose={() => setPanel(null)} />
             </div>

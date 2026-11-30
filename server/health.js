@@ -40,6 +40,17 @@ function rankWeight(state) {
   return 4;
 }
 
+/**
+ * 内容偏好：健康度只说明「连得上、快不快」，不说明「首页是不是番剧」。
+ * 有的源实测 6ms，但目录里全是少儿儿歌 —— 光看延迟会把首页交给它。
+ * 所以再给一份人工排过的顺序，只在同样健康的源之间做首选。
+ */
+let preferList = [];
+
+function setPreference(list) {
+  preferList = Array.isArray(list) ? list.filter(Boolean) : [];
+}
+
 function ranked(keys) {
   const list = (keys || []).map((k) => ({ key: k, ...statusOf(k) }));
   list.sort((a, b) => {
@@ -58,7 +69,14 @@ function best(keys, { prefer = '', playFirst = false } = {}) {
   const pick = (arr) => arr.find((x) => x.key === prefer) || arr[0];
   if (playFirst) {
     const good = list.filter((x) => selectable(x) && !(x.caps && x.caps.play === false));
-    if (good.length) return pick(good).key;
+    if (good.length) {
+      // 健康的源里，优先用目录质量好的那个（配置里的偏好顺序）
+      const curated = preferList.find((k) =>
+        good.some((x) => x.key === k && rankWeight(x.state) <= 1)
+      );
+      if (curated) return curated;
+      return pick(good).key;
+    }
   }
   if (prefer) {
     const p = list.find((x) => x.key === prefer);
@@ -173,4 +191,4 @@ function setCaps(key, caps) {
   recs.set(key, { ...prev, caps: { ...(prev.caps || {}), ...caps } });
 }
 
-module.exports = { setProbe, statusOf, all, ranked, best, fallbacks, probeOne, probeAll, probing, record, setCaps };
+module.exports = { setProbe, setPreference, statusOf, all, ranked, best, fallbacks, probeOne, probeAll, probing, record, setCaps };

@@ -132,7 +132,7 @@ export function SearchPage() {
             onChange={(e) => setInput(e.target.value)}
             placeholder="番剧名、剧场版、角色名…"
             enterKeyHint="search"
-            className="h-13 w-full rounded-2xl bg-white/[0.05] py-4 pl-12 pr-28 text-[15px] text-fg outline-none ring-1 ring-inset ring-white/10 transition-all placeholder:text-fg-faint focus:bg-white/[0.08] focus:ring-brand/45"
+            className="h-12 w-full rounded-[3px] border border-line bg-surface py-3 pl-11 pr-28 text-[15px] text-fg outline-none transition-colors placeholder:text-fg-faint focus:border-fg-faint"
           />
           <Button type="submit" variant="primary" className="absolute right-2 top-2 h-10" disabled={!input.trim()}>
             搜索
@@ -146,7 +146,7 @@ export function SearchPage() {
               {queries.map((item) => (
                 <span
                   key={item}
-                  className="group/q inline-flex items-center gap-1 rounded-full bg-white/[0.05] py-1.5 pl-3 pr-1.5 text-[12.5px] text-fg-dim ring-1 ring-inset ring-white/[0.07] transition-colors hover:bg-white/[0.09] hover:text-fg"
+                  className="group/q inline-flex items-center gap-1 rounded-[3px] border border-line py-1.5 pl-3 pr-1.5 text-[12.5px] text-fg-dim transition-colors hover:border-fg-faint hover:text-fg"
                 >
                   <button type="button" onClick={() => navigate(`/search/${enc(item)}`)} className="max-w-[12rem] truncate">
                     {item}
@@ -155,7 +155,7 @@ export function SearchPage() {
                     type="button"
                     aria-label={`删除 ${item}`}
                     onClick={() => removeQuery(item)}
-                    className="grid size-5 place-items-center rounded-full text-fg-faint opacity-0 transition-opacity hover:bg-white/10 hover:text-fg group-hover/q:opacity-100"
+                    className="grid size-5 place-items-center rounded-[2px] text-fg-faint opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg group-hover/q:opacity-100"
                   >
                     <Icon name="close" size={11} />
                   </button>
@@ -172,7 +172,7 @@ export function SearchPage() {
     <div className="pb-6">
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <h1 className="text-[20px] font-bold tracking-tight text-fg">
-          搜索：<span className="text-gradient">{query}</span>
+          搜索：<span className="font-semibold text-fg">{query}</span>
         </h1>
         {!loading && !error && merged.length > 0 && (
           <span className="text-[12.5px] text-fg-faint">

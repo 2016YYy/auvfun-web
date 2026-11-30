@@ -147,4 +147,31 @@ function defaultSourceKey(config, list) {
   return items[0] ? items[0].key : '';
 }
 
-module.exports = { loadConfig, sourceList, extras, defaultSourceKey, decryptAuvEnc, CONFIG_KEY };
+/**
+ * 首页目录质量的偏好顺序（人工实测排的）。
+ * 只影响「同样健康的源里选哪个当默认」，探活失败的源照样会被排除/降级。
+ * 可用 PREFER_SOURCES=jcy,guazi,... 覆盖。
+ */
+const DEFAULT_CATALOG_PREFERENCE = 'guazi,jcy,yzx,jinpai,mimo';
+
+function catalogPreference(list) {
+  const items = list || [];
+  const usable = items.filter((s) => s.enabled && s.kind !== 'comic' && !s.danmuOnly).map((s) => s.key);
+  const wanted = (process.env.PREFER_SOURCES || DEFAULT_CATALOG_PREFERENCE)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const picked = wanted.filter((k) => usable.includes(k));
+  return picked.concat(usable.filter((k) => !picked.includes(k)));
+}
+
+module.exports = {
+  loadConfig,
+  sourceList,
+  extras,
+  defaultSourceKey,
+  catalogPreference,
+  decryptAuvEnc,
+  CONFIG_KEY,
+};
+

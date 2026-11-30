@@ -48,7 +48,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               key={t.id}
               role="status"
               className={cn(
-                'animate-rise flex max-w-[92vw] items-center gap-2.5 rounded-full bg-[#12151d]/95 px-4 py-2.5 text-[13px] shadow-[0_18px_40px_-16px_rgba(0,0,0,0.9)] ring-1 backdrop-blur-xl',
+                'animate-rise flex max-w-[92vw] items-center gap-2.5 rounded-[3px] border bg-surface px-3.5 py-2.5 text-[13px] shadow-[0_10px_30px_-12px_rgba(0,0,0,0.9)]',
                 style.ring
               )}
             >

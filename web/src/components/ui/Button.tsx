@@ -5,21 +5,19 @@ type Variant = 'primary' | 'ghost' | 'soft' | 'text' | 'danger';
 type Size = 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
 
 const VARIANT: Record<Variant, string> = {
-  primary:
-    'brand-gradient text-white shadow-[0_14px_34px_-14px_rgba(124,107,255,0.95)] hover:shadow-[0_16px_40px_-12px_rgba(124,107,255,1)] hover:brightness-[1.06]',
-  ghost:
-    'bg-white/[0.06] text-fg ring-1 ring-inset ring-white/10 hover:bg-white/[0.11] hover:ring-white/15',
-  soft: 'bg-brand/15 text-[#cfc8ff] hover:bg-brand/25 ring-1 ring-inset ring-brand/25',
-  text: 'text-fg-dim hover:text-fg hover:bg-white/5',
-  danger: 'bg-bad/15 text-bad ring-1 ring-inset ring-bad/25 hover:bg-bad/25',
+  primary: 'bg-brand text-[#14181c] font-semibold hover:bg-brand-2',
+  ghost: 'border border-line text-fg hover:border-fg-faint hover:bg-surface',
+  soft: 'bg-surface-2 text-fg hover:bg-surface-3',
+  text: 'text-fg-dim hover:text-fg',
+  danger: 'border border-bad/40 text-bad hover:bg-bad/10',
 };
 
 const SIZE: Record<Size, string> = {
-  sm: 'h-8 gap-1.5 rounded-full px-3 text-xs',
-  md: 'h-10 gap-2 rounded-full px-4 text-[13.5px]',
-  lg: 'h-12 gap-2 rounded-full px-6 text-[15px]',
-  icon: 'h-10 w-10 rounded-full',
-  'icon-sm': 'h-8 w-8 rounded-full',
+  sm: 'h-7 gap-1.5 px-2.5 text-[11.5px]',
+  md: 'h-9 gap-1.5 px-3.5 text-[13px]',
+  lg: 'h-11 gap-2 px-5 text-[14px]',
+  icon: 'h-9 w-9',
+  'icon-sm': 'h-8 w-8',
 };
 
 export interface ButtonProps extends ComponentProps<'button'> {
@@ -32,7 +30,7 @@ export function Button({ variant = 'ghost', size = 'md', className, type = 'butt
     <button
       type={type}
       className={cn(
-        'inline-flex select-none items-center justify-center font-medium transition-all duration-200 active:scale-[0.97]',
+        'inline-flex select-none items-center justify-center rounded-[3px] font-medium transition-colors duration-150',
         'disabled:pointer-events-none disabled:opacity-40',
         VARIANT[variant],
         SIZE[size],

@@ -32,7 +32,7 @@ export default function App() {
     return (
       <div className="grid min-h-dvh place-items-center px-6">
         <div className="max-w-sm text-center">
-          <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-bad/10 ring-1 ring-bad/20">
+          <div className="mx-auto mb-4 grid size-12 place-items-center rounded-[3px] border border-bad/40">
             <Icon name="wifi" size={24} className="text-bad" />
           </div>
           <p className="text-[15px] font-medium text-fg">连不上后端</p>
@@ -70,7 +70,7 @@ function Splash() {
   return (
     <div className="grid min-h-dvh place-items-center">
       <div className="animate-fade flex flex-col items-center gap-4">
-        <span className="grid size-12 place-items-center rounded-2xl brand-gradient shadow-[0_14px_40px_-12px_rgba(124,107,255,0.9)]">
+        <span className="grid size-9 place-items-center rounded-[3px] bg-brand">
           <Icon name="play" size={22} className="translate-x-[1px] text-white" />
         </span>
         <div className="flex items-center gap-2 text-[12.5px] text-fg-faint">

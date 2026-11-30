@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 
-const { loadConfig, sourceList, extras, defaultSourceKey } = require('./config');
+const { loadConfig, sourceList, extras, defaultSourceKey, catalogPreference } = require('./config');
 const { getSourceCode, storeFor } = require('./store');
 const { RuntimePool } = require('./runtime/host');
 const { parseSuffixedUrl, proxyBinary, rewritePlaylist, fetchBuffer, isPrivateHost, probeMediaUrl } = require('./media');
@@ -185,6 +185,7 @@ async function withFailover(kind, requested, loader, { tries = 3, emptyIsFail = 
   const list = sourceList(cfg);
   const keys = videoSources(list).map((s) => s.key);
   if (!keys.length) throw new Error('配置里没有可用的源');
+  health.setPreference(catalogPreference(list));
   const prefer = requested && keys.includes(requested) ? requested : health.best(keys, { prefer: defaultSourceKey(cfg, list), playFirst: true });
   const order = [prefer, ...health.fallbacks(keys, prefer)].filter((k, i, a) => a.indexOf(k) === i).slice(0, tries);
   const failures = [];
@@ -310,6 +311,7 @@ async function routeApi(req, res, url) {
     const list = sourceList(cfg);
     const keys = videoSources(list).map((s) => s.key);
     const dk = defaultSourceKey(cfg, list);
+    health.setPreference(catalogPreference(list));
     kickProbe(keys);
     return json(res, 200, {
       ok: true,
@@ -334,6 +336,7 @@ async function routeApi(req, res, url) {
     const list = sourceList(cfg);
     const keys = videoSources(list).map((s) => s.key);
     const dk = defaultSourceKey(cfg, list);
+    health.setPreference(catalogPreference(list));
     // 探测一律放后台跑，前端轮询拿进度（Vercel 上等完会 504）
     kickProbe(keys, { force: q.get('probe') === '1' || q.get('force') === '1' });
     return json(res, 200, {
@@ -642,6 +645,7 @@ async function warmup() {
   const list = videoSources(sourceList(cfg));
   if (!list.length) return;
   const keys = list.map((s) => s.key);
+  health.setPreference(catalogPreference(list));
   const pick = health.best(keys, { prefer: defaultSourceKey(cfg, list), playFirst: true });
   if (!pick) return;
   try {

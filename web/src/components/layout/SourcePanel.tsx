@@ -60,12 +60,12 @@ function SourcePanel({ open, onClose }: { open: boolean; onClose: () => void }) 
 
       <div
         className={cn(
-          'absolute bottom-0 left-0 right-0 max-h-[82vh] overflow-hidden rounded-t-3xl border border-white/10 bg-[#0b0e15]/97 shadow-[0_-30px_80px_-20px_rgba(0,0,0,0.9)] backdrop-blur-2xl',
-          'sm:bottom-auto sm:left-auto sm:right-4 sm:top-[4.6rem] sm:w-[392px] sm:max-h-[76vh] sm:rounded-2xl',
+          'absolute bottom-0 left-0 right-0 max-h-[82vh] overflow-hidden rounded-t-[6px] border border-line bg-bg shadow-[0_-20px_50px_-20px_rgba(0,0,0,0.9)]',
+          'sm:bottom-auto sm:left-auto sm:right-4 sm:top-[4.6rem] sm:w-[392px] sm:max-h-[76vh] sm:rounded-[4px]',
           'animate-[sheetUp_.26s_cubic-bezier(.22,1,.36,1)] sm:animate-rise'
         )}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-white/[0.07] px-4 py-3.5">
+        <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3.5">
           <div>
             <p className="text-[14.5px] font-semibold text-fg">数据源</p>
             <p className="mt-0.5 text-[11.5px] text-fg-faint">
@@ -87,8 +87,8 @@ function SourcePanel({ open, onClose }: { open: boolean; onClose: () => void }) 
               toast.show('已切回自动选源', { tone: 'ok' });
             }}
             className={cn(
-              'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left transition-colors',
-              source === 'auto' ? 'bg-brand/12 ring-1 ring-inset ring-brand/25' : 'hover:bg-white/[0.05]'
+              'flex w-full items-center gap-2.5 rounded-[3px] border px-2.5 py-2 text-left transition-colors',
+              source === 'auto' ? 'border-brand/60 bg-brand/10' : 'border-transparent hover:border-line hover:bg-surface'
             )}
           >
             <Icon name="sparkle" size={15} className="text-brand-2" />
@@ -97,7 +97,7 @@ function SourcePanel({ open, onClose }: { open: boolean; onClose: () => void }) 
             {source === 'auto' && <Icon name="check" size={15} className="text-brand-2" />}
           </button>
 
-          <div className="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-fg-faint/80">
+          <div className="eyebrow px-2.5 pb-1 pt-2">
             全部片源
           </div>
 
@@ -118,8 +118,8 @@ function SourcePanel({ open, onClose }: { open: boolean; onClose: () => void }) 
                   }
                 }}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left transition-colors',
-                  active ? 'bg-white/[0.08] ring-1 ring-inset ring-white/15' : 'hover:bg-white/[0.05]'
+                  'flex w-full items-center gap-2.5 rounded-[3px] border px-2.5 py-2 text-left transition-colors',
+                  active ? 'border-line bg-surface-2' : 'border-transparent hover:border-line hover:bg-surface'
                 )}
               >
                 <HealthDot state={health.state} pulse={probing && health.state === 'unknown'} />
@@ -150,3 +150,4 @@ function SourcePanel({ open, onClose }: { open: boolean; onClose: () => void }) 
     </div>
   );
 }
+

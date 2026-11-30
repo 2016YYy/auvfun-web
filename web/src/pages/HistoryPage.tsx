@@ -55,7 +55,7 @@ export function HistoryPage() {
                     removeFavorite(f.name);
                     toast.show('已取消追番');
                   }}
-                  className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-full bg-black/60 text-white/80 opacity-100 backdrop-blur transition-opacity hover:text-white sm:opacity-0 sm:group-hover/card:opacity-100"
+                  className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-[2px] bg-black/60 text-white/80 opacity-100 transition-opacity hover:text-brand sm:opacity-0 sm:group-hover/card:opacity-100"
                 >
                   <Icon name="close" size={13} />
                 </button>
@@ -75,7 +75,7 @@ export function HistoryPage() {
                 return (
                   <div
                     key={rec.source + rec.id + rec.name}
-                    className="group/row flex items-center gap-3 rounded-2xl p-2 transition-colors hover:bg-white/[0.04]"
+                    className="group/row flex items-center gap-3 rounded-[3px] border border-transparent p-2 transition-colors hover:border-line hover:bg-surface"
                   >
                     <button
                       type="button"
@@ -99,8 +99,8 @@ export function HistoryPage() {
                           {rec.epName || `第 ${rec.epIndex + 1} 集`} · 看到 {fmtTime(rec.position)}
                           {rec.duration ? ` / ${fmtTime(rec.duration)}` : ''} · {fmtAgo(rec.at)}
                         </p>
-                        <div className="mt-1.5 h-[3px] w-full max-w-[420px] overflow-hidden rounded-full bg-white/10">
-                          <div className="h-full rounded-full brand-gradient" style={{ width: `${progress}%` }} />
+                        <div className="mt-1.5 h-[3px] w-full max-w-[320px] overflow-hidden bg-line">
+                          <div className="h-full bg-brand" style={{ width: `${progress}%` }} />
                         </div>
                       </div>
                     </button>

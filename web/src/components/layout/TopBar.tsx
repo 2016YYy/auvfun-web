@@ -10,7 +10,7 @@ import { useSourcePanel } from './SourcePanel';
 const NAV = [
   { to: '/', label: '首页', match: ['/'] },
   { to: '/cat', label: '分类', match: ['/cat'] },
-  { to: '/history', label: '追番', match: ['/history'] },
+  { to: '/history', label: '我的', match: ['/history'] },
 ] as const;
 
 const isActive = (pathname: string, match: readonly string[]) =>
@@ -45,74 +45,73 @@ export function TopBar() {
   };
 
   return (
-    <header className="sticky top-0 z-40">
-      <div className="glass border-b border-white/[0.06]">
-        <div className="mx-auto flex h-[60px] max-w-[1480px] items-center gap-3 px-4 sm:px-6 lg:px-8">
-          <Link to="/" className="group flex shrink-0 items-center gap-2.5">
-            <span className="relative grid size-8 place-items-center overflow-hidden rounded-[10px] brand-gradient shadow-[0_6px_18px_-6px_rgba(124,107,255,0.9)]">
-              <Icon name="play" size={16} className="translate-x-[1px] text-white" />
-            </span>
-            <span className="flex items-baseline gap-1.5">
-              <span className="text-[16.5px] font-bold tracking-tight text-fg">AuvFun</span>
-              <span className="hidden text-[10.5px] font-medium text-fg-faint sm:inline">网页版</span>
-            </span>
-          </Link>
+    <header className="sticky top-0 z-40 bg-bg">
+      <div className="sticky-shade mx-auto flex h-[58px] max-w-[1500px] items-center gap-4 px-4 sm:px-6 lg:px-8">
+        <Link to="/" className="group flex shrink-0 items-center gap-2">
+          <span className="grid size-7 place-items-center rounded-[3px] bg-brand">
+            <Icon name="play" size={14} className="translate-x-[1px] text-[#14181c]" />
+          </span>
+          <span className="text-[17px] font-bold tracking-tight text-fg">傲风</span>
+          <span className="mt-1 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-fg-faint sm:block">
+            AuvFun
+          </span>
+        </Link>
 
-          <nav className="ml-4 hidden items-center gap-0.5 md:flex">
-            {NAV.map((item) => {
-              const active = isActive(location.pathname, item.match);
-              return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className={cn(
-                    'rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-colors',
-                    active ? 'bg-white/[0.09] text-fg' : 'text-fg-dim hover:bg-white/5 hover:text-fg'
-                  )}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+        <nav className="hidden items-center gap-1 md:flex">
+          {NAV.map((item) => {
+            const active = isActive(location.pathname, item.match);
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={cn(
+                  'relative px-3 py-2 text-[13px] font-medium transition-colors',
+                  active ? 'text-fg' : 'text-fg-dim hover:text-fg'
+                )}
+              >
+                {item.label}
+                {active && <span className="absolute inset-x-3 -bottom-[9px] h-[2px] bg-brand" />}
+              </Link>
+            );
+          })}
+        </nav>
 
-          <div className="flex-1" />
+        <div className="flex-1" />
 
-          <form onSubmit={submit} className="hidden sm:block">
-            <label className="group flex h-9 w-[230px] items-center gap-2 rounded-full bg-white/[0.05] px-3 ring-1 ring-inset ring-white/[0.08] transition-all focus-within:w-[290px] focus-within:bg-white/[0.08] focus-within:ring-brand/40 lg:w-[280px] lg:focus-within:w-[340px]">
-              <Icon name="search" size={16} className="shrink-0 text-fg-faint group-focus-within:text-fg-dim" />
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜番剧、剧场版…"
-                enterKeyHint="search"
-                className="h-full w-full bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-faint"
-              />
-            </label>
-          </form>
+        <form onSubmit={submit} className="hidden sm:block">
+          <label className="flex h-9 w-[220px] items-center gap-2 rounded-[3px] border border-line bg-surface px-2.5 transition-colors focus-within:border-fg-faint lg:w-[300px]">
+            <Icon name="search" size={15} className="shrink-0 text-fg-faint" />
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜番剧、剧场版…"
+              enterKeyHint="search"
+              className="h-full w-full bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-faint"
+            />
+          </label>
+        </form>
 
-          <Link
-            to="/search"
-            aria-label="搜索"
-            className="grid size-9 place-items-center rounded-full bg-white/[0.05] text-fg-dim ring-1 ring-inset ring-white/[0.08] sm:hidden"
-          >
-            <Icon name="search" size={17} />
-          </Link>
+        <Link
+          to="/search"
+          aria-label="搜索"
+          className="grid size-9 place-items-center rounded-[3px] border border-line text-fg-dim sm:hidden"
+        >
+          <Icon name="search" size={16} />
+        </Link>
 
-          <button
-            type="button"
-            onClick={open}
-            title="切换数据源"
-            className="flex h-9 items-center gap-2 rounded-full bg-white/[0.05] px-2.5 ring-1 ring-inset ring-white/[0.08] transition-colors hover:bg-white/[0.09]"
-          >
-            <HealthDot state={health.state} />
-            <span className="max-w-[118px] truncate text-[12.5px] font-medium text-fg-dim sm:max-w-[170px]">
-              {source === 'auto' ? `自动 · ${label(bestKey)}` : label(source)}
-            </span>
-            <Icon name="chevron-down" size={15} className="hidden text-fg-faint sm:block" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={open}
+          title="切换数据源"
+          className="flex h-9 items-center gap-2 rounded-[3px] border border-line px-2.5 text-fg-dim transition-colors hover:border-fg-faint hover:text-fg"
+        >
+          <HealthDot state={health.state} />
+          <span className="max-w-[104px] truncate text-[12px] font-medium sm:max-w-[160px]">
+            {source === 'auto' ? `自动 · ${label(bestKey)}` : label(source)}
+          </span>
+          <Icon name="chevron-down" size={14} className="hidden text-fg-faint sm:block" />
+        </button>
       </div>
     </header>
   );
