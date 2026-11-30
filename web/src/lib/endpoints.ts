@@ -1,4 +1,4 @@
-import { apiGet } from './api';
+import { apiGet, apiStream } from './api';
 import type {
   BootstrapResponse,
   Candidate,
@@ -11,6 +11,7 @@ import type {
   MatchResponse,
   MultiSearchResponse,
   PlayResult,
+  SearchStreamEvent,
 } from './types';
 
 /** 后端端点一对一封装：页面里不再出现裸 URL */
@@ -57,6 +58,27 @@ export const backend = {
       '/api/multi-search',
       { q, sources: opts.sources ?? '', limit: opts.limit ?? 10 },
       { timeout: 150_000, signal }
+    ),
+
+  /** 流式跨源搜索：每个源一回来就回调一次，先到的先显示 */
+  multiSearchStream: (
+    q: string,
+    opts: { sources?: string; limit?: number; only?: boolean; deadline?: number } = {},
+    onEvent: (ev: SearchStreamEvent) => void,
+    signal?: AbortSignal
+  ) =>
+    apiStream<SearchStreamEvent>(
+      '/api/multi-search',
+      {
+        q,
+        sources: opts.sources ?? '',
+        limit: opts.limit ?? 10,
+        only: opts.only ? 1 : '',
+        deadline: opts.deadline ?? '',
+        stream: 1,
+      },
+      onEvent,
+      { timeout: 120_000, signal }
     ),
 
   searchFiltered: (source: string, cat: string, filters: Record<string, unknown>, page: number, signal?: AbortSignal) =>

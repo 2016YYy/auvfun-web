@@ -73,10 +73,19 @@ function mapEpisode(episodes, want) {
 
 const THRESHOLD = 0.55;
 
-function createMatcher({ callReadOnly, parseMaybeJson, searchTimeout = 45000, detailTimeout = 45000, maxSources = 8 }) {
+function createMatcher({
+  callReadOnly,
+  parseMaybeJson,
+  searchTimeout = 45000,
+  detailTimeout = 45000,
+  maxSources = 8,
+  searchCached = null,
+}) {
   const cache = new Map(); // titleKey -> {at, data}
 
   async function searchOne(key, kw) {
+    // 有共享缓存就用它：搜索页刚搜过的词，换源/片源面板能直接复用
+    if (searchCached) return searchCached(key, kw, searchTimeout);
     const raw = await callReadOnly(key, 'search', [kw, 1], { timeout: searchTimeout });
     return N.normCards(parseMaybeJson(raw), key);
   }

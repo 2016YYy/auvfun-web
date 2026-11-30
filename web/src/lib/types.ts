@@ -126,6 +126,24 @@ export interface MultiSearchResponse {
   results: Array<{ source: string; items: Card[]; error?: string; health?: HealthState }>;
 }
 
+/** /api/multi-search?stream=1 的 NDJSON 事件 */
+export interface SearchStreamEvent {
+  type: 'start' | 'source' | 'done';
+  q?: string;
+  total?: number;
+  done?: number;
+  sources?: Array<{ key: string; health: HealthState }>;
+  source?: string;
+  items?: Card[];
+  error?: string;
+  ms?: number;
+  cached?: boolean;
+  tookMs?: number;
+  /** 这个源慢到被页面先放下（结果稍后补齐） */
+  timeout?: boolean;
+  health?: HealthState;
+}
+
 export interface MatchResponse {
   title: string;
   candidates: Candidate[];

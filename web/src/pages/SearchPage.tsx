@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { backend } from '@/lib/endpoints';
 import { enc, nameKey } from '@/lib/format';
-import type { Card } from '@/lib/types';
+import type { Card, SearchStreamEvent } from '@/lib/types';
 import { healthRank, useApp } from '@/store/app';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -28,7 +28,8 @@ export function SearchPage() {
   const source = useApp((s) => s.source);
 
   const [input, setInput] = useState(query);
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'searching' | 'done' | 'error'>('idle');
+  const [tally, setTally] = useState({ done: 0, total: 0 });
   const [error, setError] = useState('');
   const [results, setResults] = useState<Array<{ source: string; items: Card[]; error?: string }> | null>(null);
   const [version, setVersion] = useState(0);
@@ -39,17 +40,75 @@ export function SearchPage() {
   useEffect(() => {
     if (!query) {
       setResults(null);
+      setPhase('idle');
       return;
     }
     addQuery(query);
     const ac = new AbortController();
-    setLoading(true);
+    setResults([]);
+    setTally({ done: 0, total: 0 });
     setError('');
-    backend
-      .multiSearch(query, { limit: 10 }, ac.signal)
-      .then((res) => !ac.signal.aborted && setResults(res.results ?? []))
-      .catch((e: Error) => !ac.signal.aborted && setError(e.message))
-      .finally(() => !ac.signal.aborted && setLoading(false));
+    setPhase('searching');
+
+    // 每个源独立落地：谁先回来先显示谁，不等最慢的那个
+    const land = (source: string, items: Card[], err?: string) => {
+      if (ac.signal.aborted) return;
+      setResults((prev) => {
+        const next = (prev ?? []).filter((r) => r.source !== source);
+        next.push({ source, items, error: err });
+        return next;
+      });
+    };
+
+    const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+    const slowKeys: string[] = [];
+
+    const onEvent = (ev: SearchStreamEvent) => {
+      if (ev.type === 'start') setTally({ done: 0, total: ev.total ?? 0 });
+      else if (ev.type === 'source' && ev.source) {
+        if (ev.timeout) slowKeys.push(ev.source);
+        land(ev.source, ev.items ?? [], ev.error);
+        setTally((t) => ({ total: t.total, done: Math.min(t.total || 99, t.done + 1) }));
+      }
+    };
+
+    const run = async () => {
+      try {
+        await backend.multiSearchStream(query, { limit: 10 }, onEvent, ac.signal);
+      } catch {
+        if (ac.signal.aborted) return;
+        // 有些代理/网关会把流式响应缓冲掉：退回一次性请求（源结果已在服务端缓存，很快）
+        try {
+          const res = await backend.multiSearch(query, { limit: 10 }, ac.signal);
+          if (ac.signal.aborted) return;
+          setResults(res.results ?? []);
+          setPhase('done');
+        } catch (e2) {
+          if (ac.signal.aborted) return;
+          setError((e2 as Error).message);
+          setPhase('error');
+        }
+        return;
+      }
+      if (ac.signal.aborted) return;
+      setPhase('done');
+
+      // 有几个源慢到被页面先放下：过一会儿只补搜它们，悄悄并进去，不打断已经看到的结果
+      const pending = slowKeys.splice(0);
+      if (!pending.length) return;
+      await sleep(2500);
+      if (ac.signal.aborted) return;
+      try {
+        await backend.multiSearchStream(
+          query,
+          { sources: pending.join(','), only: true, deadline: 5000 },
+          onEvent,
+          ac.signal
+        );
+      } catch {}
+    };
+    void run();
+
     return () => ac.abort();
     // addQuery 是稳定的 store action
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -107,6 +166,8 @@ export function SearchPage() {
     return { merged: kept, dropped };
   }, [results, sources, query]);
 
+  const loading = phase === 'searching';
+  const answered = (results ?? []).length;
   const failed = (results ?? []).filter((r) => r.error).length;
 
   const submit = (e: React.FormEvent) => {
@@ -174,7 +235,7 @@ export function SearchPage() {
         <h1 className="text-[20px] font-bold tracking-tight text-fg">
           搜索：<span className="font-semibold text-fg">{query}</span>
         </h1>
-        {!loading && !error && merged.length > 0 && (
+        {merged.length > 0 && (
           <span className="text-[12.5px] text-fg-faint">
             {merged.length} 部 · 来自 {new Set(merged.flatMap((m) => m.sources)).size} 个源
             {dropped > 0 && ` · 已过滤 ${dropped} 个不相关结果`}
@@ -186,12 +247,17 @@ export function SearchPage() {
         {loading ? (
           <span className="flex items-center gap-2 text-[12.5px] text-fg-dim">
             <Spinner size={14} />
-            正在多个源里同时找…
+            {tally.done > 0 && tally.total > 0
+              ? `${tally.done}/${tally.total} 个源已回应，先看这些…`
+              : '正在多个源里同时找…'}
           </span>
-        ) : error ? (
+        ) : phase === 'error' ? (
           <span className="text-[12.5px] text-bad">{error}</span>
         ) : failed > 0 ? (
-          <span className="text-[12.5px] text-fg-faint">{failed} 个源没响应，结果可能不全</span>
+          <span className="text-[12.5px] text-fg-faint">
+            {failed} 个源没响应，结果可能不全
+            {answered > 0 && ` · 已用上 ${answered - failed} 个源`}
+          </span>
         ) : null}
         {!loading && (
           <button
@@ -205,11 +271,11 @@ export function SearchPage() {
         )}
       </div>
 
-      {loading && <SkeletonGrid count={12} />}
+      {loading && merged.length === 0 && <SkeletonGrid count={12} />}
 
-      {!loading && error && <ErrorState message={error} onRetry={() => setVersion((v) => v + 1)} />}
+      {phase === 'error' && <ErrorState message={error} onRetry={() => setVersion((v) => v + 1)} />}
 
-      {!loading && !error && merged.length === 0 && (
+      {phase === 'done' && merged.length === 0 && (
         <EmptyState
           icon="search"
           title="没有搜到"
@@ -224,7 +290,7 @@ export function SearchPage() {
         </EmptyState>
       )}
 
-      {!loading && merged.length > 0 && (
+      {merged.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-x-4 gap-y-7 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
           {merged.map((item) => (
             <MediaCard

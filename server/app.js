@@ -105,6 +105,8 @@ const matcher = createMatcher({
   searchTimeout: FAST ? 20000 : 45000,
   detailTimeout: FAST ? 20000 : 45000,
   maxSources: FAST ? 5 : 8,
+  // 搜索页搜过的词已在缓存里，换源/片源面板直接复用，不再重打一遍所有源
+  searchCached: (key, kw, timeout) => searchOne(key, kw, timeout).then((r) => r.items),
 });
 
 /** 能在网页端看的源（排除漫画、纯弹幕、被官方关掉的） */
@@ -208,6 +210,152 @@ async function withFailover(kind, requested, loader, { tries = 3, emptyIsFail = 
   }
   const hint = failures.map((f) => `${f.source}: ${f.error}`).join('; ');
   throw new Error(`所有源都拿不到${kind === 'home' ? '首页' : '分类'}（${hint.slice(0, 300)}）`);
+}
+
+// ── 跨源搜索：结果缓存 + 同词合流 ─────────────────────
+// 搜索是纯查询：同一个词 3 分钟内再搜（换页回来、按两次回车、换源面板重搜）
+// 直接复用结果，不再打一遍所有源；同一时刻同一个 (源,词) 只发一次。
+const SEARCH_TTL = 3 * 60 * 1000;
+const searchHits = new Map(); // `${key}\0${kw}` -> { at, value }
+const searchInflight = new Map(); // 同上 -> Promise
+
+function searchId(key, kw) {
+  return key + '\u0000' + String(kw).trim().toLowerCase();
+}
+
+function pruneSearch(set) {
+  if (set.size <= 400) return;
+  const drop = set.size - 300;
+  let i = 0;
+  for (const k of set.keys()) {
+    set.delete(k);
+    if (++i >= drop) break;
+  }
+}
+
+function searchOne(key, kw, timeout) {
+  const id = searchId(key, kw);
+  const hit = searchHits.get(id);
+  if (hit && Date.now() - hit.at < SEARCH_TTL) {
+    return Promise.resolve({ ...hit.value, cached: true, ms: 0 });
+  }
+  const running = searchInflight.get(id);
+  if (running) return running;
+  const t0 = Date.now();
+  const p = callSource(key, 'search', [kw, 1], { timeout })
+    .then((raw) => {
+      const items = N.normCards(parseMaybeJson(raw), key);
+      const value = { source: key, items, ms: Date.now() - t0 };
+      searchHits.set(id, { at: Date.now(), value });
+      pruneSearch(searchHits);
+      return value;
+    })
+    .finally(() => searchInflight.delete(id));
+  searchInflight.set(id, p);
+  return p;
+}
+
+/** 搜索目标：显式指定的排前面，其余按健康度，已判定失败的源不搜 */
+async function searchTargets(pref, limit, only = false) {
+  const cfg = await loadConfig({});
+  const list = videoSources(sourceList(cfg));
+  health.setPreference(catalogPreference(list));
+  const keys = list.map((s) => s.key);
+  // only=1：只搜点名的源（前端补搜慢源用）
+  if (only) return pref.filter((k) => keys.includes(k)).slice(0, 12);
+  const ranked = health.ranked(keys).filter((x) => x.state !== 'fail');
+  const all = [...pref, ...ranked.map((x) => x.key).filter((k) => !pref.includes(k))];
+  return all.slice(0, limit || (FAST ? 7 : 9));
+}
+
+/** NDJSON 输出：每行一个事件，前端边收边渲染 */
+function ndjson(res) {
+  let closed = false;
+  res.writeHead(200, {
+    'content-type': 'application/x-ndjson; charset=utf-8',
+    'cache-control': 'no-store, no-transform',
+    'x-accel-buffering': 'no',
+    'access-control-allow-origin': '*',
+  });
+  res.on('close', () => {
+    closed = true;
+  });
+  const send = (obj) => {
+    if (closed) return;
+    try {
+      res.write(JSON.stringify(obj) + '\n');
+    } catch {
+      closed = true;
+    }
+  };
+  return {
+    send,
+    get closed() {
+      return closed;
+    },
+    end(obj) {
+      if (obj) send(obj);
+      if (!closed) {
+        try {
+          res.end();
+        } catch {}
+      }
+      closed = true;
+    },
+  };
+}
+
+async function streamMultiSearch(req, res, kw, targets, perSource, softDeadline) {
+  const out = ndjson(res);
+  const t0 = Date.now();
+  const reported = new Set();
+  const report = (source, items, extra) => {
+    if (out.closed || reported.has(source)) return;
+    reported.add(source);
+    out.send({
+      type: 'source',
+      source,
+      items,
+      ms: extra.ms,
+      cached: !!extra.cached,
+      error: extra.error,
+      timeout: !!extra.timeout,
+      health: health.statusOf(source).state,
+    });
+  };
+
+  out.send({
+    type: 'start',
+    q: kw,
+    total: targets.length,
+    sources: targets.map((k) => ({ key: k, health: health.statusOf(k).state })),
+  });
+
+  const jobs = targets.map((k) =>
+    searchOne(k, kw, perSource).then(
+      (r) => {
+        report(k, r.items, { ms: r.ms, cached: r.cached });
+        if (!r.cached) health.record(k, r.ms > 5000 ? 'slow' : 'ok', r.ms);
+        return r;
+      },
+      (e) => {
+        const msg = String((e && e.message) || e).slice(0, 200);
+        report(k, [], { error: msg });
+        health.record(k, 'fail', Date.now() - t0, { err: msg });
+        return null;
+      }
+    )
+  );
+
+  // 到点就收工：还没回来的源先标记成「太慢」，它们的结果照样会进缓存，
+  // 页面自动补搜一次（或在别处再搜同一个词）就是秒出。
+  const guard = new Promise((r) => {
+    const t = setTimeout(r, softDeadline);
+    t.unref?.();
+  });
+  await Promise.race([Promise.all(jobs), guard]);
+  for (const k of targets) report(k, [], { error: '太慢，先不等了', timeout: true });
+  out.end({ type: 'done', tookMs: Date.now() - t0, done: reported.size, total: targets.length });
 }
 
 // ── 媒体代理 ──────────────────────────────────────────
@@ -498,21 +646,20 @@ async function routeApi(req, res, url) {
   }
 
   // 跨源搜索（搜索页 / 换源用）：给了 sources 就排前面，其余启用中的源也一起搜
+  // stream=1 → NDJSON，谁先回来先发谁（前端边收边渲染，不用等最慢的源）
   if (p === '/api/multi-search') {
-    const kw = q.get('q') || '';
+    const kw = (q.get('q') || '').trim();
+    if (!kw) return fail(res, 400, 'q required');
     const pref = (q.get('sources') || '').split(',').filter(Boolean);
-    const cfg = await loadConfig({});
-    const list = videoSources(sourceList(cfg));
-    const ranked = health.ranked(list.map((s) => s.key)).filter((x) => x.state !== 'fail');
-    const all = [...pref, ...ranked.map((x) => x.key).filter((k) => !pref.includes(k))];
-    const targets = all.slice(0, Number(q.get('limit') || (FAST ? 7 : 9)));
-    const perSource = FAST ? 22000 : 45000;
+    const only = q.get('only') === '1';
+    const targets = await searchTargets(pref, Number(q.get('limit') || (FAST ? 7 : 9)), only);
+    // perSource 给的是「后台继续跑」的耐心；softDeadline 是「页面先收工」的时间。
+    // 慢慢来的源不会拖住页面，结果照样进缓存，补搜一次就秒出。
+    const perSource = Math.max(4000, Number(q.get('timeout') || 30000));
+    const softDeadline = Math.max(1500, Number(q.get('deadline') || 6500));
+    if (q.get('stream') === '1') return streamMultiSearch(req, res, kw, targets, perSource, softDeadline);
     const results = await Promise.allSettled(
-      targets.map(async (k) => {
-        // 并发跨源搜索是「尽力而为」，不重试：一次 22s 已经够久了
-        const raw = await callSource(k, 'search', [kw, 1], { timeout: perSource });
-        return { source: k, items: N.normCards(parseMaybeJson(raw), k) };
-      })
+      targets.map((k) => searchOne(k, kw, Math.min(perSource, softDeadline + 2000)))
     );
     return json(res, 200, {
       ok: true,
