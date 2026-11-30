@@ -93,20 +93,31 @@ export function HomePage() {
       ...(hot?.items ?? []),
     ]).slice(0, 6);
 
-    // 一两部的小栏目并成「更多」，免得一排只有 2 张海报
-    const seenRow = new Set<string>();
-    const dedupeRow = (list: Card[]) =>
-      list.filter((i) => {
-        const k = nameKey(i.name);
-        if (!k || seenRow.has(k)) return false;
-        seenRow.add(k);
-        return true;
-      });
-    const big = others.filter((s) => s.items.length >= 4).map((s) => ({ ...s, items: dedupeRow(s.items) }));
-    const tiny = others.filter((s) => s.items.length < 4);
-    const rest = tiny.length
-      ? [...big, { title: '更多推荐', key: '', items: dedupeRow(tiny.flatMap((s) => s.items)) }]
-      : big;
+    // 源的分区经常是同一批番换个标题重切一遍（guazi 的「动漫热播」「国漫热播」重了 10/12），
+    // 所以每栏先去掉前面已经出现过的，剩不到三成的整栏丢掉，免得出现一排只有 2 张海报
+    const shownKeys = new Set<string>();
+    const kept: Section[] = [];
+    const dropped: Card[] = [];
+    for (const s of others) {
+      const fresh = s.items.filter((i) => !shownKeys.has(nameKey(i.name)));
+      if (fresh.length < Math.max(3, Math.ceil(s.items.length * 0.3))) {
+        dropped.push(...fresh);
+        continue;
+      }
+      fresh.forEach((i) => shownKeys.add(nameKey(i.name)));
+      kept.push({ ...s, items: fresh });
+    }
+
+    const big = kept.filter((s) => s.items.length >= 4);
+    const small = kept.filter((s) => s.items.length < 4).flatMap((s) => s.items);
+    const seenPool = new Set<string>();
+    const poolItems = [...small, ...dropped].filter((i) => {
+      const k = nameKey(i.name);
+      if (!k || seenPool.has(k) || shownKeys.has(k)) return false;
+      seenPool.add(k);
+      return true;
+    });
+    const rest = poolItems.length >= 3 ? [...big, { title: '更多推荐', key: '', items: poolItems }] : big;
 
     return { hero: heroPool, hot: hot ?? null, rows: rest.filter((s) => s.items.length > 0) };
   }, [data]);
@@ -573,3 +584,4 @@ function Footer({ sourcesLabel }: { sourcesLabel: (k: string) => string }) {
     </footer>
   );
 }
+
