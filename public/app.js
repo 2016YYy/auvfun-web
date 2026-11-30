@@ -299,10 +299,16 @@
   async function refreshHealth() {
     try {
       toast('正在检测各个源…', 1500);
-      const data = await api('/api/sources', { probe: 1 }, { timeout: 240000 });
+      let data = await api('/api/sources', { probe: 1 }, { timeout: 45000 });
       applyBootstrap({ ...(state.boot || {}), ...data });
+      // 探测在服务端后台跑，这里轮询进度，边探边把点变绿
+      for (let i = 0; i < 40 && data.probing; i++) {
+        await new Promise((r) => setTimeout(r, 2500));
+        data = await api('/api/sources', {}, { timeout: 30000 });
+        applyBootstrap({ ...(state.boot || {}), ...data });
+      }
       const ok = usableSources().filter((s) => ['ok', 'slow'].includes(healthOf(s.key).state));
-      toast(`检测完成：${ok.length}/${usableSources().length} 个源可用`, 2400);
+      toast(`检测完成：${ok.length}/${usableSources().length} 个源可用`, 2600);
     } catch (e) {
       toast('检测失败：' + e.message);
     }
@@ -665,26 +671,43 @@
     return el;
   }
 
-  /** 从记录直接开播（回到那一集那一秒） */
+  /** 从记录直接开播（回到那一集那一秒）；优先用上次真正能播的源 */
   async function resumeRecord(rec) {
-    try {
-      openPlayerShell();
-      showOverlay(`正在打开「${rec.name}」…`, { spinner: true });
-      const { detail } = await api('/api/detail', { source: rec.source, id: rec.id }, { timeout: 90000 });
-      if (!detail || !detail.episodes.length) throw new Error('这个源已经找不到剧集了');
-      const idx = Math.min(rec.epIndex || 0, detail.episodes.length - 1);
-      player.source = rec.source;
-      player.detail = detail;
-      player.epIndex = idx;
-      player.open = true;
-      setStageTitle(detail.name + ' · ' + (detail.episodes[idx] || {}).name);
-      renderEpisodes();
-      await playEpisode({ resumeAt: rec.position || 0 });
-    } catch (e) {
-      showOverlay('打不开了：' + e.message, [
-        { label: '详情页', onClick: () => { closePlayer(); go(`#/detail/${enc(rec.source)}/${enc(rec.id)}?n=${enc(rec.name)}`); } },
-        { label: '关闭', ghost: true, onClick: () => closePlayer() },
-      ]);
+    openPlayerShell();
+    showOverlay(`正在打开「${rec.name}」…`, { spinner: true });
+    const memo = state.srcMemo[nameKey(rec.name)];
+    const tries = [];
+    if (memo && memo.source && memo.id) tries.push({ source: memo.source, id: memo.id });
+    if (!tries.some((t) => t.source === rec.source)) tries.push({ source: rec.source, id: rec.id });
+    let opened = false;
+    for (const t of tries) {
+      try {
+        const { detail } = await api('/api/detail', { source: t.source, id: t.id }, { timeout: 90000 });
+        if (!detail || !detail.episodes.length) continue;
+        // 换源后集数可能对不上，按集名找同一集
+        let idx = Math.min(rec.epIndex || 0, detail.episodes.length - 1);
+        const byName = detail.episodes.findIndex((e) => e.name === rec.epName);
+        if (byName >= 0) idx = byName;
+        player.source = t.source;
+        player.detail = detail;
+        player.epIndex = idx;
+        player.open = true;
+        setStageTitle(detail.name + ' · ' + (detail.episodes[idx] || {}).name);
+        sourceTabLoaded = false;
+        renderEpisodes();
+        await playEpisode({ resumeAt: rec.position || 0 });
+        opened = true;
+        break;
+      } catch {}
+    }
+    if (!opened) {
+      showOverlay('这部番现在打不开了', {
+        spinner: false,
+        actions: [
+          { label: '详情页', onClick: () => { closePlayer(); go(`#/detail/${enc(rec.source)}/${enc(rec.id)}?n=${enc(rec.name)}`); } },
+          { label: '关闭', ghost: true, onClick: () => closePlayer() },
+        ],
+      });
     }
   }
 
@@ -1026,9 +1049,9 @@
     // 记住「这部番上次哪个源能播」，下次直接用
     const memoKey = nameKey(titleHint);
     let source = requested;
-    if (state.srcMemo[memoKey] && usableSources().some((s) => s.key === state.srcMemo[memoKey])) {
-      const memo = state.srcMemo[memoKey];
-      if (!source || healthOf(source).state === 'fail') source = memo;
+    const memo = state.srcMemo[memoKey];
+    if (memo && memo.source && usableSources().some((s) => s.key === memo.source)) {
+      if (!source || source === 'auto' || healthOf(source).state === 'fail') source = memo.source;
     }
     if (!source || source === 'auto') source = activeSource();
 
@@ -1063,7 +1086,7 @@
         const m = await getMatch(detail.name, { exclude: source });
         const cand = (m.candidates || []).find((c) => !tried.has(c.source) && (c.score || 0) >= 0.75);
         if (cand && seq === routeSeq) {
-          rememberSource(detail.name, cand.source);
+          rememberSource(detail.name, cand.source, cand.item.id);
           toast(`已自动切换到「${label(cand.source)}」`, 2600);
           go(`#/detail/${enc(cand.source)}/${enc(cand.item.id)}?n=${enc(cand.item.name)}`);
           return;
@@ -1081,14 +1104,14 @@
       return;
     }
 
-    rememberSource(detail.name, source);
+    rememberSource(detail.name, source, detail.id);
     renderDetail(detail, source);
   }
 
-  function rememberSource(title, source) {
+  function rememberSource(title, source, id) {
     const k = nameKey(title);
     if (!k || !source) return;
-    state.srcMemo[k] = source;
+    state.srcMemo[k] = { source, id: id || ((state.srcMemo[k] || {}).id || '') };
     const keys = Object.keys(state.srcMemo);
     if (keys.length > 300) delete state.srcMemo[keys[0]];
     LS.set('srcMemo', state.srcMemo);
@@ -1232,7 +1255,7 @@
               class: 'srchip',
               title: `切换到「${label(c.source)}」`,
               onclick: () => {
-                rememberSource(d.name, c.source);
+                rememberSource(d.name, c.source, c.item.id);
                 go(`#/detail/${enc(c.source)}/${enc(c.item.id)}?n=${enc(c.item.name)}`);
               },
             }, [
@@ -1575,6 +1598,8 @@
   /** 用户在面板里主动切源 */
   async function switchPlaybackSource(c) {
     const keepAt = video.currentTime || 0;
+    const title = (player.detail && player.detail.name) || c.item.name;
+    rememberSource(title, c.source, c.item.id);
     player.source = c.source;
     player.detail = { ...player.detail, id: c.item.id, name: c.item.name, pic: c.item.pic };
     player.epIndex = c.ep && c.ep.index != null ? c.ep.index : player.epIndex;
@@ -1838,6 +1863,8 @@
 
   /** 换源成功后补全这个源的剧集列表 */
   async function adoptSource(c, resumeAt) {
+    const title = (player.detail && player.detail.name) || c.item.name;
+    rememberSource(title, c.source, c.item.id);
     player.source = c.source;
     player.epIndex = c.ep.index;
     try {

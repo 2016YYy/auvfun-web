@@ -55,6 +55,9 @@ async function readJsonBody(req) {
   }
 }
 
+// Vercel 的函数有 60s 上限：跨源并发请求要压低超时，宁可少试几个源也别 504
+const FAST = !!process.env.VERCEL;
+
 // ── 源调用 ────────────────────────────────────────────
 async function resolveSource(key, { force = false } = {}) {
   const cfg = await loadConfig({ force });
@@ -96,7 +99,13 @@ function parseMaybeJson(raw) {
 
 // ── 源健康度 / 跨源匹配 ────────────────────────────────
 health.setProbe((key, method, args, opts) => callSource(key, method, args, opts));
-const matcher = createMatcher({ callReadOnly, parseMaybeJson });
+const matcher = createMatcher({
+  callReadOnly,
+  parseMaybeJson,
+  searchTimeout: FAST ? 20000 : 45000,
+  detailTimeout: FAST ? 20000 : 45000,
+  maxSources: FAST ? 5 : 8,
+});
 
 /** 能在网页端看的源（排除漫画、纯弹幕、被官方关掉的） */
 function videoSources(list) {
@@ -109,10 +118,10 @@ async function sourceKeys() {
 }
 
 /** 后台探测还没结论的源，不阻塞当前请求 */
-function kickProbe(keys) {
-  const targets = (keys || []).filter((k) => health.statusOf(k).state === 'unknown');
+function kickProbe(keys, { force = false } = {}) {
+  const targets = (keys || []).filter((k) => force || health.statusOf(k).state === 'unknown');
   if (!targets.length || health.probing()) return;
-  health.probeAll(targets, { concurrency: 2 }).catch(() => {});
+  health.probeAll(targets, { concurrency: FAST ? 4 : 2 }).catch(() => {});
 }
 
 // 轻量缓存（首页/分类这类）
@@ -325,11 +334,8 @@ async function routeApi(req, res, url) {
     const list = sourceList(cfg);
     const keys = videoSources(list).map((s) => s.key);
     const dk = defaultSourceKey(cfg, list);
-    if (q.get('probe') === '1') {
-      await health.probeAll(keys, { concurrency: 3 }).catch(() => {});
-    } else {
-      kickProbe(keys);
-    }
+    // 探测一律放后台跑，前端轮询拿进度（Vercel 上等完会 504）
+    kickProbe(keys, { force: q.get('probe') === '1' || q.get('force') === '1' });
     return json(res, 200, {
       ok: true,
       sources: list.map((s) => ({
@@ -496,10 +502,12 @@ async function routeApi(req, res, url) {
     const list = videoSources(sourceList(cfg));
     const ranked = health.ranked(list.map((s) => s.key)).filter((x) => x.state !== 'fail');
     const all = [...pref, ...ranked.map((x) => x.key).filter((k) => !pref.includes(k))];
-    const targets = all.slice(0, Number(q.get('limit') || 9));
+    const targets = all.slice(0, Number(q.get('limit') || (FAST ? 7 : 9)));
+    const perSource = FAST ? 22000 : 45000;
     const results = await Promise.allSettled(
       targets.map(async (k) => {
-        const raw = await callReadOnly(k, 'search', [kw, 1], { timeout: 45000 });
+        // 并发跨源搜索是「尽力而为」，不重试：一次 22s 已经够久了
+        const raw = await callSource(k, 'search', [kw, 1], { timeout: perSource });
         return { source: k, items: N.normCards(parseMaybeJson(raw), k) };
       })
     );

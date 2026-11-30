@@ -73,16 +73,16 @@ function mapEpisode(episodes, want) {
 
 const THRESHOLD = 0.55;
 
-function createMatcher({ callReadOnly, parseMaybeJson }) {
+function createMatcher({ callReadOnly, parseMaybeJson, searchTimeout = 45000, detailTimeout = 45000, maxSources = 8 }) {
   const cache = new Map(); // titleKey -> {at, data}
 
   async function searchOne(key, kw) {
-    const raw = await callReadOnly(key, 'search', [kw, 1], { timeout: 45000 });
+    const raw = await callReadOnly(key, 'search', [kw, 1], { timeout: searchTimeout });
     return N.normCards(parseMaybeJson(raw), key);
   }
 
   async function detailOne(key, id) {
-    const raw = await callReadOnly(key, 'detail', [id], { timeout: 45000 });
+    const raw = await callReadOnly(key, 'detail', [id], { timeout: detailTimeout });
     return N.normDetail(parseMaybeJson(raw), key);
   }
 
@@ -131,7 +131,7 @@ function createMatcher({ callReadOnly, parseMaybeJson }) {
     const keys = health
       .ranked(list.map((s) => s.key))
       .filter((x) => x.key !== exclude && x.state !== 'fail' && !(x.caps && x.caps.play === false))
-      .slice(0, Math.max(limit, 8))
+      .slice(0, Math.max(limit, maxSources))
       .map((x) => x.key);
 
     const settled = await Promise.allSettled(keys.map((k) => searchOne(k, title)));
