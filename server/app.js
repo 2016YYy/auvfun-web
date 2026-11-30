@@ -628,12 +628,13 @@ async function warmup() {
   const list = videoSources(sourceList(cfg));
   if (!list.length) return;
   const keys = list.map((s) => s.key);
-  const pick = health.best(keys, { prefer: defaultSourceKey(cfg, list) });
+  const pick = health.best(keys, { prefer: defaultSourceKey(cfg, list), playFirst: true });
+  if (!pick) return;
   try {
-    const raw = await callSource(pick.key, 'homeSections', [], { timeout: 90000 });
-    console.log(`[warmup] ${pick.key} ok, ${String(raw).length} bytes`);
+    const raw = await callSource(pick, 'homeSections', [], { timeout: 90000 });
+    console.log(`[warmup] ${pick} ok, ${String(raw).length} bytes`);
   } catch (e) {
-    console.log(`[warmup] ${pick.key} failed: ${e.message}`);
+    console.log(`[warmup] ${pick} failed: ${e.message}`);
   }
   // 探完所有源，前端第一次打开就能按健康度自动选源
   health.probeAll(keys, { concurrency: 2 }).catch(() => {});
