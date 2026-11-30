@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { backend } from '@/lib/endpoints';
-import { enc, nameKey } from '@/lib/format';
+import { enc, isClipName, nameKey, searchKey } from '@/lib/format';
 import type { Card, SearchStreamEvent } from '@/lib/types';
 import { healthRank, useApp } from '@/store/app';
 import { Button } from '@/components/ui/Button';
@@ -123,7 +123,8 @@ export function SearchPage() {
     const groups = new Map<string, { name: string; items: Array<Card & { source: string }> }>();
     for (const group of results) {
       for (const item of group.items ?? []) {
-        const key = nameKey(item.name);
+        // 「第二季」和「2」是同一部，别并排占两张卡
+        const key = searchKey(item.name);
         if (!key) continue;
         if (!groups.has(key)) groups.set(key, { name: item.name, items: [] });
         groups.get(key)!.items.push({ ...item, source: group.source });
@@ -158,6 +159,11 @@ export function SearchPage() {
     const qk = nameKey(query);
     let dropped = 0;
     const kept = list.filter((m) => {
+      // 「带你看《X》」「一口气看完」这类剪辑/解说不是番剧本体
+      if (isClipName(m.name)) {
+        dropped += 1;
+        return false;
+      }
       const nk = nameKey(m.name);
       const ok = m.sources.length >= 2 || nk.includes(qk) || qk.includes(nk);
       if (!ok) dropped += 1;

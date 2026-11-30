@@ -37,6 +37,31 @@ export function nameKey(input: string | undefined | null) {
     .replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
+const CN_DIGIT: Record<string, string> = {
+  一: '1', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9', 十: '10',
+  Ⅰ: '1', Ⅱ: '2', Ⅲ: '3', Ⅳ: '4', Ⅴ: '5', Ⅵ: '6',
+};
+
+/**
+ * 搜索合并用的键：把「第二季 / 第2期 / 2 / Season 2」统一成同一个后缀，
+ * 否则同一部番会以「药屋少女的呢喃2」「药屋少女的呢喃第二季」三张卡并排出现。
+ */
+export function searchKey(input: string | undefined | null) {
+  let k = nameKey(input);
+  k = k.replace(/第([一二三四五六七八九十ⅠⅡⅢⅣⅤⅥ\d]+)[季期部]/g, (_, n: string) => (CN_DIGIT[n] ?? n) + '季');
+  k = k.replace(/season(\d+)/g, '$1季');
+  k = k.replace(/^(.+?)(\d)$/, (_, base: string, n: string) => base + n + '季');
+  k = k.replace(/^(.+?)([ⅠⅡⅢⅣⅤⅥ])$/, (_, base: string, n: string) => base + CN_DIGIT[n] + '季');
+  return k;
+}
+
+/** 搜索里常见的「解说 / 混剪 / 带你看」类条目：不是番剧本体，别占卡片位 */
+export function isClipName(input: string | undefined | null) {
+  const n = String(input ?? '');
+  if (/带你看|解说|混剪|盘点|速看|一口气看完|剧情剪辑|预告片|花絮/.test(n)) return true;
+  return /《.+》/.test(n);
+}
+
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 export const pct = (current: number, total: number) => (total > 0 ? clamp((current / total) * 100, 0, 100) : 0);
