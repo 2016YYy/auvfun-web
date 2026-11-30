@@ -53,8 +53,8 @@ function normSections(list, sourceKey) {
 }
 
 const MAX_EPISODES = 1200;
-// 「1」「第01集」「第1话」这类纯集数式命名，不同线路会重复出现，按数字去重
-const SIMPLE_EP = /^(?:第)?\s*0*(\d{1,4})\s*(?:集|话|話|回|期)?$/;
+// 「1」「第01集」「第1话」「1(普通话版)」这类纯集数式命名，不同线路/配音会重复出现，按数字去重
+const SIMPLE_EP = /^(?:第)?\s*0*(\d{1,4})\s*(?:集|话|話|回|期)?\s*(?:[（(][^)）]*[)）])?$/;
 
 function normDetail(d, sourceKey) {
   const o = d && typeof d === 'object' ? d : {};
