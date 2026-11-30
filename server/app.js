@@ -573,10 +573,16 @@ function serveStatic(req, res, pathname) {
       });
     }
     const ext = path.extname(file).toLowerCase();
+    // /assets/ 下都是带 hash 的产物，可以长缓存；HTML 必须每次回源，否则更新后用户还在跑旧版
+    const hashed = /^\/assets\//.test(rel);
     res.writeHead(200, {
       'content-type': MIME[ext] || 'application/octet-stream',
       'content-length': stat.size,
-      'cache-control': ext === '.woff2' || ext === '.png' ? 'public, max-age=86400' : 'no-cache',
+      'cache-control': hashed
+        ? 'public, max-age=31536000, immutable'
+        : ext === '.woff2' || ext === '.png'
+          ? 'public, max-age=86400'
+          : 'no-cache',
     });
     fs.createReadStream(file).pipe(res);
   });

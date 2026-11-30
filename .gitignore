@@ -1,8 +1,9 @@
 # 运行时数据（远端配置 / 源脚本缓存 / 源 KV）
 data/
 
-# 依赖与构建产物
+# 依赖与构建产物（前端源码在 web/，`npm run build` 生成 public/）
 node_modules/
+public/
 .vercel/
 .vercelignore.bak
 
@@ -18,3 +19,10 @@ Thumbs.db
 .vercel
 
 test/shots/
+
+test/react-ui/shots/
+
+test/react-ui/*.png
+
+test/
+

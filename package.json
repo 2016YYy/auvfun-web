@@ -1,14 +1,33 @@
 {
   "name": "anime-web",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "AuvFun / Lanerc 安卓客户端的网页化复刻：JS 数据源运行时 + 网页播放器",
+  "description": "AuvFun / Lanerc 安卓客户端的网页化复刻：JS 数据源运行时 + React 播放器",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "dev:web": "vite",
+    "build": "tsc -p web/tsconfig.json --noEmit && vite build",
+    "preview": "vite preview"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "hls.js": "^1.6.13",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.9.5",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.16",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@vitejs/plugin-react": "^5.0.4",
+    "tailwindcss": "^4.1.16",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12"
   }
 }

@@ -13,6 +13,9 @@ App 本身没有写死任何片源——它是个 **JS 数据源宿主**：启�
 自己去第三方站点抓搜索、详情、播放地址。所以网页版的核心就是**把这套 JS 运行时和契约原样搬到 Node + 浏览器**，
 而不是去重写一堆站点的爬虫。
 
+前端是**独立的 React 应用**（Vite + React 19 + TypeScript + Tailwind v4），和 Node 后端只通过 `/api/*` 说话：
+后端可移植（本地 / VPS / Vercel Serverless 同一份 `server/app.js`），前端可单独构建、单独换皮。
+
 ---
 
 ## 现在能做什么
@@ -21,15 +24,15 @@ App 本身没有写死任何片源——它是个 **JS 数据源宿主**：启�
 | --- | --- |
 | 首页分区 / 轮播（来自各源 `homeSections()`） | ✅ |
 | 分类 + 多维筛选（`categories()` / `searchFiltered()`） | ✅ |
-| 搜索（跨源聚合去重，一部番一张卡，标「N 个源」） | ✅ |
+| 搜索（跨源聚合去重，一部番一张卡，标「N 个源」，自动滤掉不相干结果） | ✅ |
 | 详情 / 选集（上千集自动分页）/ 相关推荐 | ✅ |
 | 在线播放：HLS(m3u8)/MP4/FLV，hls.js 自适应码率 | ✅ |
-| 播放器：倍速、音量、全屏、画中画、快捷键、自动下一集 | ✅ |
+| 播放器：倍速、音量、全屏、画中画、快捷键、自动下一集、弹幕开关 | ✅ |
 | **自动选源**：按实测可用性/延迟挑源，不用你手动试 | ✅ |
 | **自动换源**：这个源播不了/卡住，自己换到别的源并接着原进度播 | ✅ |
 | 续播（每 5 秒记一次进度）+ 首页「继续观看」 | ✅ |
 | 追番记录 / 收藏（localStorage，同名番剧合并，不按源重复） | ✅ |
-| 手机端：底部导航、搜索浮层、播放器抽屉式选集 | ✅ |
+| 手机端：底部导航、播放器抽屉式选集/片源、无横向溢出 | ✅ |
 | 弹幕（走源的 `danmu()`，含「弹幕专用源」回退） | ⚠️ 取决于上游，链路已通 |
 | 广告、社区、房间、商城、签到、答题、投屏、下载 | ❌ 故意不做 |
 
@@ -48,34 +51,60 @@ App 本身没有写死任何片源——它是个 **JS 数据源宿主**：启�
    响应里带 `source / switched / failures`，前端只显示一条「已自动切到 X」的提示。
 4. **播放地址校验**：`/api/play?verify=1` 先拉前 2KB 判断是不是真视频，死链当场判失败——
    不让播放器干等 30 秒。
-5. **播放中自动换源**（前端 `chainPlay`）：起播 15 秒没画面、播放流报错、或播着卡住 15 秒，
-   就按跨源匹配结果逐个试，成功后**保留当前进度**继续播，并提示「已自动切换到 X」。
+5. **播放中自动换源**（`web/src/player/engine.ts` 的 `chainPlay`）：起播 15 秒没画面、播放流报错、
+   或播着卡住 15 秒，就按跨源匹配结果逐个试，成功后**保留当前进度**继续播，并提示「已自动切换到 X」。
 6. **跨源匹配**（`server/match.js`）：8 个源并行搜索 → 标题归一化 + 二元组相似度 → 拉详情确认有剧集 →
    按健康度排序。自动换源只在相似度 ≥ 0.75 时才动手（避免跳到名字相近的另一部番），
    不完全同名的只放进「片源」面板里让你自己点。
 
+## 前端怎么组织的
+
+```
+web/src/
+├─ pages/          # 路由页面：Home / Category / Search / Detail / History / Watch
+├─ components/
+│  ├─ layout/      # TopBar、移动端 TabBar、数据源面板（全局单例）
+│  └─ ui/          # 设计系统：Button / MediaCard / Poster / Badge / Skeleton / Toaster / Icon
+├─ player/
+│  ├─ engine.ts    # 播放引擎（无 React）：选源→解析→起播→失败换源→续播→卡顿看门狗
+│  ├─ VideoStage.tsx   # <video> + 控制条 + 状态浮层
+│  ├─ PlayerPanel.tsx  # 选集 / 片源面板（桌面侧栏 & 移动端底部抽屉共用）
+│  └─ DanmakuLayer.tsx # 弹幕（rAF 直接操作 DOM，不进 React 渲染）
+├─ store/app.ts    # zustand：源清单/健康度、观看记录、追番、设置（沿用旧版 localStorage 键）
+├─ lib/            # api 客户端、后端类型、格式化、跨源匹配缓存
+└─ styles.css      # Tailwind v4 主题（色板/动效）+ 少量组件级 CSS
+```
+
+几个刻意的取舍：
+
+- **播放逻辑不写在组件里**：`PlayerEngine` 是普通类，暴露 `subscribe/getSnapshot`，组件用
+  `useSyncExternalStore` 订阅。换源链路、15 秒判据、进度保存都是纯逻辑，可以单独推演和测试。
+- **播放页是路由**（`#/watch/<source>/<id>/<集>`）：刷新、分享、后退都符合直觉，不再是一个看不见 URL 的遮罩层。
+- **hls.js 按需动态 import**：首页首屏不带 600KB 播放器代码，进播放页才拉。
+- **localStorage 键沿用旧版**（`auv.history` / `auv.favorites` / `auv.srcMemo` …），老用户的记录、追番、
+  上次用的源无缝带过来。
 
 ## 界面
 
-| 首页（含继续观看） | 数据源（带可用性/延迟） |
+| 首页（继续观看 + 推荐轮播） | 数据源（可用性 / 延迟 / 只读标记） |
 | --- | --- |
-| ![home](docs/screenshots/home.png) | ![sources](docs/screenshots/sources.png) |
+| ![home](docs/screenshots/home.jpg) | ![sources](docs/screenshots/sources.jpg) |
 
-| 分类 / 筛选 | 跨源搜索（合并同名） |
+| 分类 / 筛选 | 跨源搜索（合并同名 + 去噪） |
 | --- | --- |
-| ![category](docs/screenshots/category.png) | ![search](docs/screenshots/search.png) |
+| ![category](docs/screenshots/category.jpg) | ![search](docs/screenshots/search.jpg) |
 
-| 详情 / 选集 / 片源 | 播放器 |
+| 详情 / 选集 / 片源 | 播放页 |
 | --- | --- |
-| ![detail](docs/screenshots/detail.png) | ![player](docs/screenshots/player.png) |
+| ![detail](docs/screenshots/detail.jpg) | ![player](docs/screenshots/player.jpg) |
 
 | 播放中换源 | 追番记录 |
 | --- | --- |
-| ![switch](docs/screenshots/switch-source.png) | ![history](docs/screenshots/history.png) |
+| ![switch](docs/screenshots/switch-source.jpg) | ![history](docs/screenshots/history.jpg) |
 
 | 手机 · 首页 | 手机 · 详情 |
 | --- | --- |
-| ![m-home](docs/screenshots/mobile-home.png) | ![m-detail](docs/screenshots/mobile-detail.png) |
+| ![m-home](docs/screenshots/mobile-home.jpg) | ![m-detail](docs/screenshots/mobile-detail.jpg) |
 
 ---
 
@@ -83,13 +112,24 @@ App 本身没有写死任何片源——它是个 **JS 数据源宿主**：启�
 
 ```powershell
 cd C:\develop\anime-web
-node server/index.js          # 或者 .\start.cmd / pwsh -File .\start.ps1
+npm install
+npm run build          # 前端产物输出到 public/
+npm start              # = node server/index.js
 # 打开 http://127.0.0.1:8810
 ```
 
-- 端口：`PORT=9000 node server/index.js`
-- 仅本机监听：默认 `127.0.0.1`；要局域网看，`HOST=0.0.0.0 node server/index.js`
-- Node ≥ 20（用到内置 `fetch`、`worker_threads`、`SharedArrayBuffer`），**零 npm 依赖**
+改前端时开两个终端：
+
+```powershell
+npm start                        # 后端 :8810（静态文件也由它发）
+$env:PORT=8811; npm start        # 或者换个端口，配合下面的代理
+npm run dev:web                  # Vite :5173，/api 自动代理到 127.0.0.1:8811
+```
+
+- 端口：`PORT=9000 npm start`
+- 仅本机监听：默认 `127.0.0.1`；要局域网看，`HOST=0.0.0.0 npm start`
+- Node ≥ 20（后端用到内置 `fetch`、`worker_threads`、`SharedArrayBuffer`；构建用到 Vite 7）
+- 后端**零运行时依赖**，`dependencies` 里只有前端那几个包
 
 首次打开某个源会现下载它的 JS（缓存在 `data/cache/js/`），第一次会慢几秒。
 
@@ -97,19 +137,14 @@ node server/index.js          # 或者 .\start.cmd / pwsh -File .\start.ps1
 
 ### Vercel（已跑通，线上就是这个）
 
-仓库已和 Vercel 项目接通，**push 到 `master` 自动部署**。结构上是：
+仓库已和 Vercel 项目接通，**push 到 `master` 自动部署**。`vercel.json` 里写死了构建方式：
 
-- `public/` → 静态站点（Vercel 零配置自动当静态根目录）
-- `api/index.js` → 唯一的 Serverless 函数，`vercel.json` 把 `/api/:path*` 重写成它
-  （Hobby 计划最多 12 个函数，所以压成一个；函数里按 `req.url` 还原端点）
-- `vercel.json` 里 `includeFiles: "server/**"` 保证 worker 脚本进包；`maxDuration: 60`
-
-第一次部署：
-
-```powershell
-npm i -g vercel      # 已装可跳过
-vercel deploy --prod # 按提示登录、关联项目
-```
+| 项 | 值 |
+| --- | --- |
+| 安装 / 构建 | `npm ci` / `npm run build`（Vite → `public/`） |
+| 输出目录 | `public` |
+| 函数 | 只有 `api/index.js`（Hobby 计划最多 12 个），`/api/:path*` 重写成它，函数里按 `req.url` 还原端点 |
+| 函数配置 | `includeFiles: "server/**"`（worker 脚本要进包）、`maxDuration: 60` |
 
 Vercel 上的差异要知道：
 
@@ -119,13 +154,6 @@ Vercel 上的差异要知道：
 | 冷启动 | 无 | 5–10 秒（首次调用要拉配置 + 源脚本 + 建 worker） |
 | 函数超时 | 无 | 60s（源站特别慢会超时） |
 | 响应体上限 | 无 | 4.5MB —— 实测切片 ~640KB，够用；超大的源会断 |
-
-想更稳（无冷启动、无响应体上限、可挂域名），用任意 VPS：
-
-```bash
-git clone https://github.com/flower0wine/auvfun-web && cd auvfun-web
-HOST=0.0.0.0 PORT=8810 node server/index.js      # pm2/systemd 守护即可
-```
 
 ### 新加坡 VPS（常驻部署，带 HTTPS）
 
@@ -147,7 +175,7 @@ bash deploy/phase1.sh     # 先用 HTTP:80 + acme webroot 跑起来
 bash deploy/certbot.sh    # 签证书
 # 装上 deploy/auvfun-web.service 后：sudo systemctl restart auvfun-web
 
-# 日常更新
+# 日常更新（拉代码 → npm ci → 构建前端 → 重启；构建失败会回滚到上一版 public/）
 ssh <vps> 'bash /opt/auvfun-web/deploy/update.sh'
 ```
 
@@ -163,30 +191,30 @@ ssh <vps> 'bash /opt/auvfun-web/deploy/update.sh'
 
 ```
 anime-web/
-├─ api/index.js             # Vercel 单函数入口（把 /api/index 还原成真实端点）
+├─ web/                      # 前端源码（React 19 + TS + Tailwind v4）
+│  ├─ index.html
+│  └─ src/                   # 结构见上文「前端怎么组织的」
+├─ api/index.js              # Vercel 单函数入口（把 /api/index 还原成真实端点）
 ├─ server/
-│  ├─ app.js                # 可移植 handler：REST API + 静态文件 + 媒体代理
-│  ├─ index.js              # 本地/容器入口：http.createServer(handle)
-│  ├─ config.js             # 远端配置：AUVENC(AES-256-GCM) 解密 → 源清单
-│  ├─ store.js              # JS 源脚本缓存（含 ENC2 密文自动解密）+ 每个源的 KV
-│  ├─ health.js             # 源健康度探测/排序（自动选源、自动换源的依据）
-│  ├─ match.js              # 跨源同名匹配（标题归一化 + 相似度 + 剧集对齐）
-│  ├─ normalize.js          # 各源返回的卡片/详情/播放结果统一成前端契约
-│  ├─ media.js              # 图片 / m3u8 / 切片代理（防盗链、Range、CORS）+ 死链探测
+│  ├─ app.js                 # 可移植 handler：REST API + 静态文件 + 媒体代理
+│  ├─ index.js               # 本地/容器入口：http.createServer(handle)
+│  ├─ config.js              # 远端配置：AUVENC(AES-256-GCM) 解密 → 源清单
+│  ├─ store.js               # JS 源脚本缓存（含 ENC2 密文自动解密）+ 每个源的 KV
+│  ├─ health.js              # 源健康度探测/排序（自动选源、自动换源的依据）
+│  ├─ match.js               # 跨源同名匹配（标题归一化 + 相似度 + 剧集对齐）
+│  ├─ normalize.js           # 各源返回的卡片/详情/播放结果统一成前端契约
+│  ├─ media.js               # 图片 / m3u8 / 切片代理（防盗链、Range、CORS）+ 死链探测
 │  └─ runtime/
-│     ├─ prelude.js         # 从 APK 原样搬来的 JS 垫片（内置 API 契约）
-│     ├─ enc2.js            # ENC1/ENC2 加密源脚本解密（AES-256-CBC，见逆向记录第 6 节）
-│     ├─ worker.js          # 每个源一个 worker：QuickJS 等价沙箱 + 同步 IO 桥
-│     ├─ host.js            # worker 池、CookieJar、媒体嗅探、超时/回收
-│     └─ crypto.js          # __JB 的 AES/DES/3DES/RSA/HMAC/PBKDF2/gzip…
-├─ public/
-│  ├─ index.html            # 单页壳
-│  ├─ app.js                # 路由 + 首页/分类/搜索/详情/播放器/记录
-│  ├─ style.css             # 深色主题
-│  └─ vendor/hls.min.js     # 本地 hls.js（不依赖 CDN）
-├─ data/                    # 本地运行时数据（配置缓存、源脚本、KV；已 gitignore）
-├─ docs/REVERSE-NOTES.md    # 逆向记录：加密方式、契约、内置函数表
-└─ vercel.json              # 单函数 + 路径重写 + includeFiles
+│     ├─ prelude.js          # 从 APK 原样搬来的 JS 垫片（内置 API 契约）
+│     ├─ enc2.js             # ENC1/ENC2 加密源脚本解密（AES-256-CBC，见逆向记录第 6 节）
+│     ├─ worker.js           # 每个源一个 worker：QuickJS 等价沙箱 + 同步 IO 桥
+│     ├─ host.js             # worker 池、CookieJar、媒体嗅探、超时/回收
+│     └─ crypto.js           # __JB 的 AES/DES/3DES/RSA/HMAC/PBKDF2/gzip…
+├─ public/                   # 构建产物（`npm run build` 生成，已 gitignore）
+├─ data/                     # 本地运行时数据（配置缓存、源脚本、KV；已 gitignore）
+├─ docs/REVERSE-NOTES.md     # 逆向记录：加密方式、契约、内置函数表
+├─ test/react-ui/            # 前端联调用的 ego-browser 脚本（不进部署）
+└─ vercel.json               # 构建命令 + 输出目录 + 单函数重写
 ```
 
 ---
@@ -216,7 +244,7 @@ Cookie、重定向、gzip、charset、超时语义都与 App 的 OkHttp 行为�
 | 接口 | 说明 |
 | --- | --- |
 | `GET /api/bootstrap` | 源清单 + 健康度 + 排行榜/排期/弹幕等扩展配置 |
-| `GET /api/sources[?probe=1]` | 源清单 + 健康度（`probe=1` 会现场把每个源探一遍） |
+| `GET /api/sources[?probe=1]` | 源清单 + 健康度（`probe=1` 会在后台把每个源探一遍，前端轮询进度） |
 | `GET /api/home?source=auto\|<key>` | 首页分区；主源挂了自动往下试，返回真正供数据的源 |
 | `GET /api/categories?source=` | 分类与筛选项（同样自动兜底） |
 | `GET /api/search?source=&q=&page=` | 单源搜索 |
@@ -243,6 +271,7 @@ Cookie、重定向、gzip、charset、超时语义都与 App 的 OkHttp 行为�
 4. 源是第三方 JS，行为与可用性随上游变化；`/api/refresh` 可强制重拉。
 5. 只做观看链路：账号、社区、弹幕发送、下载、投屏、广告解锁一律未实现。
 6. **源站自己的 CDN 挂了/限地区**（比如某些源的切片走 `byteimg`，非中国大陆 IP 直连 403）：这类只能靠自动换源绕过去。
+7. **追番/进度只存在浏览器 localStorage**，换设备不同步；要同步得自己接后端存储。
 
 ---
 
@@ -250,8 +279,10 @@ Cookie、重定向、gzip、charset、超时语义都与 App 的 OkHttp 行为�
 
 - **加一个源**：不用改代码。改远端配置（或本地 `data/cache/remote-config.json`）的 `sources.items`，
   指向新的 `codeUrl` 即可；契约见 `docs/REVERSE-NOTES.md`。
-- **调播放器**：`public/app.js` 里 `openPlayer / playEpisode / chainPlay`；自动换源的判定（15 秒起播超时、
-  卡顿 15 秒、相似度门槛 0.75）都在这一块。
+- **改播放器/换源策略**：`web/src/player/engine.ts`。15 秒起播超时、卡顿 15 秒、相似度门槛 0.75、
+  进度保存节奏都在这一个文件里；UI 在 `VideoStage.tsx` / `PlayerPanel.tsx`，两者不耦合。
+- **改界面**：`web/src/pages/*` 按路由分文件；设计变量在 `web/src/styles.css` 的 `@theme` 里
+  （色板、圆角、动画），组件在 `components/ui/*`。
 - **调选源策略**：`server/health.js` 的 `ranked/best`；`/api/home` 用 `withFailover` 兜底。
 - **调跨源匹配**：`server/match.js` 的 `similarity()`（阈值 `THRESHOLD`）与 `mapEpisode()`（跨源对集）。
 - **调代理**：防盗链/Referer 规则在 `server/media.js`，图片按域名自动补 Referer。
